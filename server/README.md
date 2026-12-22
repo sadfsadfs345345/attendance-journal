@@ -19,7 +19,7 @@ ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=adminpass node server/server.mjs
 | `AUTH_DB_FILE` | `server/data/auth.sqlite` | SQLite-база пользователей, сессий и OTP |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | — | Создаёт одобренного директора, если такого пользователя ещё нет |
 | `DEV_OTP` | `1` | Возвращает код подтверждения в ответе сервера (для локальной разработки). Для продакшена задайте `0` и подключите отправку кода на почту |
-| `REQUIRE_AUTH` | `0` | Требовать `Authorization: Bearer <token>` для синхронизации |
+| `REQUIRE_AUTH` | `1` | Требовать `Authorization: Bearer <token>` для синхронизации (не-директор видит только свою группу); `0` отключает требование |
 | `SYNC_TOKEN` | — | Дополнительный общий токен (`X-Sync-Token`) |
 
 > Пароли хранятся только как `scrypt`-хеш со случайной солью. Сессии — случайные токены на 30 дней.
@@ -47,7 +47,7 @@ ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=adminpass node server/server.mjs
   - если версия не совпадает → `409` и актуальная копия в теле
 
 Группа в пути URL кодируется (`ИС-21` → `%D0%98%D0%A1-21`); клиенты делают это автоматически.
-При `REQUIRE_AUTH=1` нужен `Authorization: Bearer <token>` из входа.
+По умолчанию (`REQUIRE_AUTH=1`) нужен `Authorization: Bearer <token>` из входа; не-директор имеет доступ только к своей группе (поле `groupId` аккаунта). `REQUIRE_AUTH=0` отключает оба требования.
 
 ## Подключение клиентов
 

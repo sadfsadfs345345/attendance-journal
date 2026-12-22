@@ -134,6 +134,8 @@ test('auth: register, approval, 2FA login, reset, sessions and sync protection',
     assert.equal(r.status, 401);
     r = await api('GET', '/api/groups/%D0%98%D0%A1-21/snapshot', { token: studentSession.token });
     assert.equal(r.status, 200);
+    r = await api('GET', '/api/groups/%D0%98%D0%A1-22/snapshot', { token: studentSession.token });
+    assert.equal(r.status, 403);
 
     // Сброс пароля.
     r = await api('POST', '/api/auth/reset/request', { body: { email: 'anna@test.ru' } });

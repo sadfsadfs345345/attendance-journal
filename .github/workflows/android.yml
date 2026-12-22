@@ -74,7 +74,7 @@ jobs:
       - name: Get version tag
         if: steps.build.outputs.exit_code == '0' && github.event_name != 'pull_request'
         id: ver
-        run: echo "tag=v2.0.$(date +'%Y%m%d-%H%M')" >> $GITHUB_OUTPUT
+        run: echo "tag=v2.1.$(date +'%Y%m%d-%H%M')" >> $GITHUB_OUTPUT
 
       - name: Create GitHub Release
         if: steps.build.outputs.exit_code == '0' && github.event_name != 'pull_request'

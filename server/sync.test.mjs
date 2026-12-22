@@ -12,6 +12,7 @@ test('sync server: health, token, pull, push, conflict and persistence', async (
     dataFile,
     token: 'secret',
     authDbFile: path.join(dir, 'auth.sqlite'),
+    requireAuth: false,
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
