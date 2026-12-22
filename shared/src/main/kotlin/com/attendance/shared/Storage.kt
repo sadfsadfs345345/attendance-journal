@@ -422,6 +422,11 @@ class JournalStore(private val kv: KeyValueStore) {
         saveGroupTeachers(groupId, loadGroupTeachers(groupId).filterNot { it.equals(teacher, ignoreCase = true) })
     }
 
+    /** Локальная версия последней синхронизации с сервером (в резервную копию не входит). */
+    var syncVersion: Long
+        get() = kv.get("sync_version")?.toLongOrNull() ?: 0L
+        set(value) { kv.put("sync_version", value.toString()) }
+
     // ------------------------------------------------- резервная копия
 
     private fun isJournalKey(key: String): Boolean =

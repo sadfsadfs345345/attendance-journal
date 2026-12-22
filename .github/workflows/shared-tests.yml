@@ -31,3 +31,11 @@ jobs:
         run: |
           kotlinc shared/src/main/kotlin shared/src/test/kotlin -include-runtime -d shared-tests.jar -language-version 1.9 -api-version 1.9
           java -jar shared-tests.jar
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Run sync server tests
+        run: node --test server/sync.test.mjs
