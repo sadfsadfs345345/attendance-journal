@@ -9,7 +9,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.attendance.desktop.model.Role
+import com.attendance.shared.AppTab
+import com.attendance.shared.DemoData
+import com.attendance.shared.Role
+import com.attendance.shared.tabsFor
 
 @Composable
 fun App() {
@@ -19,9 +22,12 @@ fun App() {
         return
     }
     val role = activeRole!!
+    val tabs = remember(role) { tabsFor(role) }
     var selectedTab by remember(role) { mutableStateOf(0) }
     var darkTheme   by remember { mutableStateOf(AppSettings.darkTheme) }
-    var archive     by remember { mutableStateOf(AppSettings.getArchivedLessons()) }
+    var archiveVersion by remember { mutableStateOf(0) }
+    val archive = remember(archiveVersion) { AppSettings.journal.loadArchive() }
+    LaunchedEffect(Unit) { AppSettings.journal.cleanupExpired() }
 
     val lightColors = lightColorScheme(
         primary            = Color(0xFF3F51B5),   // Indigo
@@ -49,11 +55,6 @@ fun App() {
         outlineVariant     = Color(0xFF353560)
     )
 
-    val tabLabels = when (role) {
-        Role.STUDENT -> listOf("Журнал", "Статистика", "Настройки")
-        else -> listOf("Журнал", "Статистика", "Студенты", "Архив", "Настройки")
-    }
-
     MaterialTheme(colorScheme = if (darkTheme) darkColors else lightColors) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Row(Modifier.fillMaxSize()) {
@@ -73,16 +74,18 @@ fun App() {
                     HorizontalDivider(Modifier.padding(horizontal = 12.dp))
                     Spacer(Modifier.height(8.dp))
 
-                    tabLabels.forEachIndexed { index, label ->
-                        val icon = when (label) {
-                            "Журнал" -> Icons.Default.List
-                            "Статистика" -> Icons.Default.BarChart
-                            "Студенты" -> Icons.Default.Group
-                            "Архив" -> Icons.Default.Archive
-                            else -> Icons.Default.Settings
+                    tabs.forEachIndexed { index, tab ->
+                        val icon = when (tab) {
+                            AppTab.JOURNAL -> Icons.Default.List
+                            AppTab.STATISTICS -> Icons.Default.BarChart
+                            AppTab.STUDENTS -> Icons.Default.Group
+                            AppTab.MANAGEMENT -> Icons.Default.Person
+                            AppTab.ARCHIVE -> Icons.Default.Archive
+                            AppTab.REQUESTS -> Icons.Default.Notifications
+                            AppTab.SETTINGS -> Icons.Default.Settings
                         }
                         NavigationRailItem(selected = selectedTab == index, onClick = { selectedTab = index },
-                            icon = { Icon(icon, label) }, label = { Text(label) })
+                            icon = { Icon(icon, tab.label) }, label = { Text(tab.label) })
                     }
                 }
 
@@ -91,19 +94,22 @@ fun App() {
 
                 Column(Modifier.fillMaxSize().padding(28.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Демо-вход · ${role.displayName}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Демо-вход · ${role.displayName} · ${DemoData.defaultUserName(role)}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         TextButton(onClick = { activeRole = null }) { Text("Сменить роль") }
                     }
                     Box(Modifier.fillMaxSize().padding(top = 12.dp)) {
-                        when (tabLabels.getOrNull(selectedTab)) {
-                            "Журнал" -> AttendanceTab(role, onLessonClosed = { lesson ->
-                                AppSettings.saveArchivedLesson(lesson)
-                                archive = AppSettings.getArchivedLessons()
-                            })
-                            "Статистика" -> StatisticsTab()
-                            "Студенты" -> StudentsTab()
-                            "Архив" -> ArchiveTab(archive)
-                            "Настройки" -> SettingsTab(onThemeChange = { darkTheme = it })
+                        when (tabs.getOrNull(selectedTab)) {
+                            AppTab.JOURNAL -> AttendanceTab(role, onLessonClosed = { archiveVersion++ })
+                            AppTab.STATISTICS -> StatisticsTab(role, DemoData.defaultUserName(role))
+                            AppTab.STUDENTS -> StudentsTab()
+                            AppTab.MANAGEMENT -> ManagementTab()
+                            AppTab.ARCHIVE -> ArchiveTab(archive)
+                            AppTab.REQUESTS -> RequestsTab(role)
+                            AppTab.SETTINGS -> SettingsTab(onThemeChange = { darkTheme = it })
+                            null -> {}
                         }
                     }
                 }

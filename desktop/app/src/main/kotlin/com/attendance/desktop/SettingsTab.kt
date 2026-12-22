@@ -12,10 +12,11 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun SettingsTab(onThemeChange: (Boolean) -> Unit = {}) {
     var serverUrl     by remember { mutableStateOf(AppSettings.serverUrl) }
-    var retentionDays by remember { mutableStateOf(AppSettings.retentionDays) }
+    var retentionDays by remember { mutableStateOf(AppSettings.journal.retentionDays.toString()) }
     var darkTheme     by remember { mutableStateOf(AppSettings.darkTheme) }
     var notifications by remember { mutableStateOf(AppSettings.notifications) }
     var saved         by remember { mutableStateOf(false) }
+    var backupMsg     by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         Text("Настройки", fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -68,7 +69,7 @@ fun SettingsTab(onThemeChange: (Boolean) -> Unit = {}) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = {
                 AppSettings.serverUrl     = serverUrl
-                AppSettings.retentionDays = retentionDays
+                AppSettings.journal.retentionDays = retentionDays.toIntOrNull()?.coerceAtLeast(1) ?: 30
                 AppSettings.darkTheme     = darkTheme
                 AppSettings.notifications  = notifications
                 onThemeChange(darkTheme)
@@ -77,6 +78,43 @@ fun SettingsTab(onThemeChange: (Boolean) -> Unit = {}) {
 
             if (saved) AssistChip(onClick = {}, label = { Text("✓ Сохранено") },
                 colors = AssistChipDefaults.assistChipColors(labelColor = MaterialTheme.colorScheme.primary))
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = {
+                runCatching {
+                    val chooser = javax.swing.JFileChooser()
+                    chooser.dialogTitle = "Экспорт резервной копии"
+                    chooser.selectedFile = java.io.File("attendance-journal-backup.txt")
+                    if (chooser.showSaveDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
+                        val f = chooser.selectedFile.let {
+                            if (it.name.endsWith(".txt")) it else java.io.File(it.absolutePath + ".txt")
+                        }
+                        f.writeText(AppSettings.journal.exportBackup(), Charsets.UTF_8)
+                        backupMsg = "✓ Резервная копия: ${f.absolutePath}"
+                    }
+                }.onFailure { backupMsg = "Ошибка: ${it.message}" }
+            }) { Text("Экспорт резервной копии") }
+
+            OutlinedButton(onClick = {
+                runCatching {
+                    val chooser = javax.swing.JFileChooser()
+                    chooser.dialogTitle = "Импорт резервной копии"
+                    if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
+                        val ok = AppSettings.journal.importBackup(chooser.selectedFile.readText(Charsets.UTF_8))
+                        backupMsg = if (ok) "✓ Резервная копия импортирована"
+                        else "Ошибка: файл не является резервной копией"
+                    }
+                }.onFailure { backupMsg = "Ошибка: ${it.message}" }
+            }) { Text("Импорт резервной копии") }
+        }
+        backupMsg?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                it, fontSize = 12.sp,
+                color = if (it.startsWith("✓")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            )
         }
     }
 }
