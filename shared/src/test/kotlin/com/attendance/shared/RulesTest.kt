@@ -1,6 +1,10 @@
 package com.attendance.shared
 
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.system.exitProcess
 
 /*
@@ -278,6 +282,70 @@ fun main() {
     eq("заявка восстановлена", restoredStore.loadRequests().first { it.id == "r1" }.status, RequestStatus.APPROVED)
     ok("битый файл отклонён", !restoredStore.importBackup("не резервная копия"))
     eq("битый импорт не тронул архив", restoredStore.loadArchive().size, 1)
+
+    // --- синхронизация клиента с mock-сервером
+    val httpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    val serverVersion = AtomicLong(0)
+    val serverSnapshot = AtomicReference("")
+    httpServer.createContext("/api/groups/") { ex ->
+        val path = ex.requestURI.path
+        if (!path.endsWith("/snapshot")) {
+            ex.sendResponseHeaders(404, -1)
+            ex.close()
+            return@createContext
+        }
+        when (ex.requestMethod) {
+            "GET" -> {
+                val body = serverSnapshot.get().toByteArray(Charsets.UTF_8)
+                ex.responseHeaders.add("X-Snapshot-Version", serverVersion.get().toString())
+                if (body.isEmpty()) ex.sendResponseHeaders(200, -1) else {
+                    ex.sendResponseHeaders(200, body.size.toLong())
+                    ex.responseBody.use { it.write(body) }
+                }
+            }
+            "PUT" -> {
+                val base = ex.requestHeaders.getFirst("X-Base-Version")?.toLongOrNull() ?: 0L
+                val incoming = ex.requestBody.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                if (base != serverVersion.get()) {
+                    val current = serverSnapshot.get().toByteArray(Charsets.UTF_8)
+                    ex.responseHeaders.add("X-Snapshot-Version", serverVersion.get().toString())
+                    if (current.isEmpty()) ex.sendResponseHeaders(409, -1) else {
+                        ex.sendResponseHeaders(409, current.size.toLong())
+                        ex.responseBody.use { it.write(current) }
+                    }
+                } else {
+                    serverSnapshot.set(incoming)
+                    val v = serverVersion.incrementAndGet()
+                    ex.responseHeaders.add("X-Snapshot-Version", v.toString())
+                    ex.sendResponseHeaders(200, -1)
+                }
+            }
+            else -> ex.sendResponseHeaders(405, -1)
+        }
+        ex.close()
+    }
+    httpServer.start()
+    try {
+        val syncBase = "http://127.0.0.1:${httpServer.address.port}"
+        val first = JournalStore(InMemoryStore())
+        val r1 = first.syncWithServer(syncBase)
+        ok("первая синхронизация отправляет данные", r1.success && first.syncVersion == 1L, r1.message)
+        val second = JournalStore(InMemoryStore())
+        second.retentionDays = 9
+        val r2 = second.syncWithServer(syncBase)
+        ok("второе устройство получает данные", r2.success && second.syncVersion == 1L, r2.message)
+        eq("второе устройство получило срок хранения с сервера", second.retentionDays, 30)
+        second.retentionDays = 17
+        val r3 = second.syncWithServer(syncBase)
+        ok("второе устройство отправляет изменение", r3.success && second.syncVersion == 2L, r3.message)
+        val r4 = first.syncWithServer(syncBase)
+        ok("первое устройство получает изменение", r4.success && first.syncVersion == 2L, r4.message)
+        eq("изменение доехало до первого устройства", first.retentionDays, 17)
+        ok("URL без сервера даёт ошибку",
+            !JournalStore(InMemoryStore()).syncWithServer("http://127.0.0.1:1").success)
+    } finally {
+        httpServer.stop(0)
+    }
 
     println()
     println("Итого: $passed прошло, $failed упало")

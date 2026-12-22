@@ -15,19 +15,27 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.attendance.shared.DemoData
 import com.attendance.shared.JournalStore
+import com.attendance.shared.syncWithServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AndroidSettingsScreen(journal: JournalStore) {
     val ctx   = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
 
-    var serverUrl     by remember { mutableStateOf(prefs.getString("server_url", "https://your-backend.example.com/api/v1/") ?: "") }
+    val scope = rememberCoroutineScope()
+    var serverUrl     by remember { mutableStateOf(prefs.getString("server_url", "http://127.0.0.1:8787") ?: "") }
     var groupName     by remember { mutableStateOf(prefs.getString("group_name", "ИС-21") ?: "") }
     var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
     var retentionDays by remember { mutableStateOf(journal.retentionDays.toString()) }
     var saved         by remember { mutableStateOf(false) }
     var backupMsg     by remember { mutableStateOf<String?>(null) }
+    var syncMsg       by remember { mutableStateOf<String?>(null) }
+    var syncOk        by remember { mutableStateOf(false) }
 
     val createBackup = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
@@ -77,6 +85,22 @@ fun AndroidSettingsScreen(journal: JournalStore) {
                 OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it; saved = false },
                     label = { Text("URL бэкенда") },
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), singleLine = true)
+                Button(onClick = {
+                    syncMsg = "Синхронизация..."
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            journal.syncWithServer(serverUrl, DemoData.GROUP_ID)
+                        }
+                        syncMsg = res.message
+                        syncOk = res.success
+                    }
+                }, modifier = Modifier.height(44.dp)) { Text("Синхронизировать") }
+                syncMsg?.let {
+                    Text(
+                        it, fontSize = 12.sp,
+                        color = if (syncOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
 

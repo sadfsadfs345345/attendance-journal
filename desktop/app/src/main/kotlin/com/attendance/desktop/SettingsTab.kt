@@ -8,15 +8,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.attendance.shared.DemoData
+import com.attendance.shared.syncWithServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsTab(onThemeChange: (Boolean) -> Unit = {}) {
+    val scope = rememberCoroutineScope()
     var serverUrl     by remember { mutableStateOf(AppSettings.serverUrl) }
     var retentionDays by remember { mutableStateOf(AppSettings.journal.retentionDays.toString()) }
     var darkTheme     by remember { mutableStateOf(AppSettings.darkTheme) }
     var notifications by remember { mutableStateOf(AppSettings.notifications) }
     var saved         by remember { mutableStateOf(false) }
     var backupMsg     by remember { mutableStateOf<String?>(null) }
+    var syncMsg       by remember { mutableStateOf<String?>(null) }
+    var syncOk        by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         Text("Настройки", fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -28,6 +36,24 @@ fun SettingsTab(onThemeChange: (Boolean) -> Unit = {}) {
                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it; saved = false },
                     label = { Text("URL бэкенда") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = {
+                        syncMsg = "Синхронизация..."
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                AppSettings.journal.syncWithServer(serverUrl, DemoData.GROUP_ID)
+                            }
+                            syncMsg = res.message
+                            syncOk = res.success
+                        }
+                    }, modifier = Modifier.height(40.dp)) { Text("Синхронизировать") }
+                    syncMsg?.let {
+                        Text(
+                            it, fontSize = 12.sp,
+                            color = if (syncOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             }
         }
         Spacer(Modifier.height(12.dp))

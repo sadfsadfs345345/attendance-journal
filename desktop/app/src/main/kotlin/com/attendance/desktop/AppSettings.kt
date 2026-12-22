@@ -20,7 +20,7 @@ object AppSettings {
     val journal: JournalStore = JournalStore(kv)
 
     var serverUrl: String
-        get() = prefs.get("server_url", "https://your-backend.example.com/api/v1/")
+        get() = prefs.get("server_url", "http://127.0.0.1:8787")
         set(v) { prefs.put("server_url", v) }
 
     var darkTheme: Boolean
