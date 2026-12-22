@@ -1,9 +1,11 @@
 package com.attendance.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -86,6 +88,7 @@ fun AttendanceScreen(role: Role, userName: String, store: NativeAttendanceStore,
                 AppTab.JOURNAL -> JournalView(role, journal, onLessonClosed = { archiveVersion++ })
                 AppTab.STATISTICS -> StatisticsView(role, userName, journal)
                 AppTab.STUDENTS -> StudentsView(journal)
+                AppTab.MANAGEMENT -> ManagementView(journal)
                 AppTab.ARCHIVE -> ArchiveView(archive)
                 AppTab.REQUESTS -> RequestsView(role, journal) { notice = it }
                 AppTab.SETTINGS -> AndroidSettingsScreen(journal)
@@ -555,18 +558,126 @@ private fun StudentsView(journal: JournalStore) {
 }
 
 @Composable
+private fun ManagementView(journal: JournalStore) {
+    var teachers by remember { mutableStateOf(journal.loadTeachers()) }
+    var assigned by remember { mutableStateOf(journal.loadGroupTeachers(DemoData.GROUP_ID)) }
+    var newName by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        teachers = journal.loadTeachers()
+        assigned = journal.loadGroupTeachers(DemoData.GROUP_ID)
+    }
+
+    val available = teachers.filter { t -> assigned.none { it.equals(t, ignoreCase = true) } }
+
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text("Состав группы ${DemoData.GROUP_ID}", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                newName, { newName = it; message = null },
+                label = { Text("Новый преподаватель") },
+                modifier = Modifier.weight(1f), singleLine = true,
+            )
+            Button(onClick = {
+                if (journal.addTeacher(newName)) {
+                    newName = ""
+                    refresh()
+                    message = "Преподаватель добавлен в список"
+                } else {
+                    message = "Имя пустое или уже есть в списке"
+                }
+            }) { Text("Добавить") }
+        }
+        message?.let {
+            Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp,
+                modifier = Modifier.padding(top = 6.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { Text("Назначены в группу", fontWeight = FontWeight.SemiBold) }
+            if (assigned.isEmpty()) {
+                item { Text("Преподаватели не назначены", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            items(assigned, key = { it }) { teacher ->
+                Card(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(teacher, Modifier.weight(1f))
+                        TextButton(onClick = {
+                            journal.removeTeacherFromGroup(DemoData.GROUP_ID, teacher)
+                            refresh()
+                        }) { Text("Убрать") }
+                    }
+                }
+            }
+            item {
+                Spacer(Modifier.height(8.dp))
+                Text("Доступные преподаватели", fontWeight = FontWeight.SemiBold)
+            }
+            if (available.isEmpty()) {
+                item { Text("Все преподаватели уже назначены", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            items(available, key = { it }) { teacher ->
+                Card(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(teacher, Modifier.weight(1f))
+                        TextButton(onClick = {
+                            journal.assignTeacherToGroup(DemoData.GROUP_ID, teacher)
+                            refresh()
+                        }) { Text("Назначить") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ArchiveView(archive: List<ArchivedLesson>) {
+    var filter by remember { mutableStateOf<String?>(null) }
+    val subjects = remember(archive) { archive.map { it.subject }.distinct().sorted() }
+    val visible = archive.filter { filter == null || it.subject == filter }
+
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text("Архив занятий", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
-        if (archive.isEmpty()) {
+        if (subjects.isNotEmpty()) {
+            item {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = filter == null,
+                        onClick = { filter = null },
+                        label = { Text("Все предметы") },
+                    )
+                    subjects.forEach { subject ->
+                        FilterChip(
+                            selected = filter == subject,
+                            onClick = { filter = if (filter == subject) null else subject },
+                            label = { Text(subject) },
+                        )
+                    }
+                }
+            }
+        }
+        if (visible.isEmpty()) {
             item {
                 Text(
-                    "Архив пуст — закрытые занятия появятся здесь",
+                    if (archive.isEmpty()) "Архив пуст — закрытые занятия появятся здесь"
+                    else "Нет записей по этому предмету",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        items(archive, key = { it.id }) { lesson ->
+        items(visible, key = { it.id }) { lesson ->
             Card {
                 ListItem(
                     headlineContent = { Text("${lesson.date} · ${lesson.subject}") },

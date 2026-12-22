@@ -231,6 +231,22 @@ fun main() {
     eq("после очистки отчисленных нет", estore.loadExpelled().size, 0)
     ok("активный студент s2 не вернулся автоматически", estore.loadStudents(DemoData.GROUP_ID).none { it.id == "s2" })
 
+    // --- преподаватели и состав группы
+    val tkv = InMemoryStore()
+    val tstore = JournalStore(tkv)
+    eq("демо-преподавателей 4", tstore.loadTeachers().size, 4)
+    eq("на группе назначено 2 преподавателя", tstore.loadGroupTeachers(DemoData.GROUP_ID).size, 2)
+    ok("добавление нового преподавателя", tstore.addTeacher("Новиков Пётр"))
+    ok("повторное добавление отклонено", !tstore.addTeacher("Новиков Пётр"))
+    ok("назначение преподавателя на группу", tstore.assignTeacherToGroup(DemoData.GROUP_ID, "Фомин Сергей"))
+    eq("на группе теперь 3 преподавателя", tstore.loadGroupTeachers(DemoData.GROUP_ID).size, 3)
+    ok("повторное назначение отклонено", !tstore.assignTeacherToGroup(DemoData.GROUP_ID, "Фомин Сергей"))
+    tstore.removeTeacherFromGroup(DemoData.GROUP_ID, "Фомин Сергей")
+    eq("после снятия снова 2", tstore.loadGroupTeachers(DemoData.GROUP_ID).size, 2)
+    ok("состав переживает перезапуск", JournalStore(tkv).loadTeachers().contains("Новиков Пётр"))
+    ok("вкладка «Состав» доступна куратору", tabsFor(Role.CURATOR).contains(AppTab.MANAGEMENT))
+    ok("вкладка «Состав» недоступна учителю", !tabsFor(Role.TEACHER).contains(AppTab.MANAGEMENT))
+
     println()
     println("Итого: $passed прошло, $failed упало")
     if (failed > 0) exitProcess(1)

@@ -13,6 +13,7 @@ enum class AppTab(val label: String) {
     JOURNAL("Журнал"),
     STATISTICS("Статистика"),
     STUDENTS("Студенты"),
+    MANAGEMENT("Состав"),
     ARCHIVE("Архив"),
     REQUESTS("Заявки"),
     SETTINGS("Настройки"),
@@ -23,7 +24,10 @@ fun tabsFor(role: Role): List<AppTab> = when (role) {
     Role.STUDENT -> listOf(AppTab.STATISTICS, AppTab.SETTINGS)
     Role.HEADMAN, Role.TEACHER -> listOf(AppTab.JOURNAL, AppTab.STATISTICS, AppTab.SETTINGS)
     Role.CURATOR, Role.DIRECTOR ->
-        listOf(AppTab.JOURNAL, AppTab.STATISTICS, AppTab.STUDENTS, AppTab.ARCHIVE, AppTab.REQUESTS, AppTab.SETTINGS)
+        listOf(
+            AppTab.JOURNAL, AppTab.STATISTICS, AppTab.STUDENTS, AppTab.MANAGEMENT,
+            AppTab.ARCHIVE, AppTab.REQUESTS, AppTab.SETTINGS,
+        )
 }
 
 /** Демонстрационные справочники. */
@@ -55,6 +59,13 @@ object DemoData {
         Role.CURATOR -> "Смирнова Елена"
         Role.DIRECTOR -> "Директор"
     }
+
+    fun teachers(): List<String> = listOf(
+        "Петров Алексей", "Козлов Дмитрий", "Фомин Сергей", "Лебедева Ирина",
+    )
+
+    fun groupTeachers(groupId: String): List<String> =
+        if (groupId == GROUP_ID) listOf("Петров Алексей", "Козлов Дмитрий") else emptyList()
 
     fun requests(): List<RegistrationRequest> = listOf(
         RegistrationRequest("r1", "Зайцев Кирилл", "zaitsev@edu.ru", Role.STUDENT, GROUP_ID),
@@ -363,5 +374,50 @@ class JournalStore(private val kv: KeyValueStore) {
         val kept = expelled.filter { !it.keepUntil.isBefore(today) }
         if (kept.size != expelled.size) saveExpelled(kept)
         return expelled.size - kept.size
+    }
+
+    // -------------------------------------------- преподаватели и состав
+
+    private fun groupTeachersKey(groupId: String) = "group_teachers|$groupId"
+
+    fun loadTeachers(): List<String> {
+        val raw = kv.get("teachers") ?: return DemoData.teachers()
+        return raw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun saveTeachers(list: List<String>) {
+        kv.put("teachers", list.joinToString("\n"))
+    }
+
+    /** Добавить преподавателя в общий список. Ложь, если имя пустое или уже есть. */
+    fun addTeacher(name: String): Boolean {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return false
+        val list = loadTeachers()
+        if (list.any { it.equals(trimmed, ignoreCase = true) }) return false
+        saveTeachers(list + trimmed)
+        return true
+    }
+
+    fun loadGroupTeachers(groupId: String = DemoData.GROUP_ID): List<String> {
+        val raw = kv.get(groupTeachersKey(groupId))
+            ?: return DemoData.groupTeachers(groupId).filter { it in loadTeachers() }
+        return raw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun saveGroupTeachers(groupId: String, teachers: List<String>) {
+        kv.put(groupTeachersKey(groupId), teachers.joinToString("\n"))
+    }
+
+    /** Назначить преподавателя на группу. Ложь, если уже назначен. */
+    fun assignTeacherToGroup(groupId: String, teacher: String): Boolean {
+        val list = loadGroupTeachers(groupId)
+        if (list.any { it.equals(teacher, ignoreCase = true) }) return false
+        saveGroupTeachers(groupId, list + teacher)
+        return true
+    }
+
+    fun removeTeacherFromGroup(groupId: String, teacher: String) {
+        saveGroupTeachers(groupId, loadGroupTeachers(groupId).filterNot { it.equals(teacher, ignoreCase = true) })
     }
 }

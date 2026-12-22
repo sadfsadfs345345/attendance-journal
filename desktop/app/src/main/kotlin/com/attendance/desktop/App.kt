@@ -79,6 +79,7 @@ fun App() {
                             AppTab.JOURNAL -> Icons.Default.List
                             AppTab.STATISTICS -> Icons.Default.BarChart
                             AppTab.STUDENTS -> Icons.Default.Group
+                            AppTab.MANAGEMENT -> Icons.Default.Person
                             AppTab.ARCHIVE -> Icons.Default.Archive
                             AppTab.REQUESTS -> Icons.Default.Notifications
                             AppTab.SETTINGS -> Icons.Default.Settings
@@ -104,6 +105,7 @@ fun App() {
                             AppTab.JOURNAL -> AttendanceTab(role, onLessonClosed = { archiveVersion++ })
                             AppTab.STATISTICS -> StatisticsTab(role, DemoData.defaultUserName(role))
                             AppTab.STUDENTS -> StudentsTab()
+                            AppTab.MANAGEMENT -> ManagementTab()
                             AppTab.ARCHIVE -> ArchiveTab(archive)
                             AppTab.REQUESTS -> RequestsTab(role)
                             AppTab.SETTINGS -> SettingsTab(onThemeChange = { darkTheme = it })
