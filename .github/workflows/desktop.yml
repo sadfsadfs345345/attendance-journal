@@ -136,7 +136,7 @@ jobs:
         if: github.event_name != 'pull_request'
         id: ver
         shell: pwsh
-        run: echo "tag=windows-v1.0.$(Get-Date -Format 'yyyyMMdd-HHmm')" >> $env:GITHUB_OUTPUT
+        run: echo "tag=windows-v2.0.$(Get-Date -Format 'yyyyMMdd-HHmm')" >> $env:GITHUB_OUTPUT
 
       - name: Publish GitHub Release
         if: github.event_name != 'pull_request'

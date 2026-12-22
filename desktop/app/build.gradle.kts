@@ -29,7 +29,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Dmg, TargetFormat.Deb)
             packageName = "AttendanceJournal"
-            packageVersion = "1.0.0"
+            packageVersion = "2.0.0"
             description = "Журнал посещаемости"
             copyright = "2025"
             windows {
