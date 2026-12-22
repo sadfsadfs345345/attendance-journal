@@ -8,14 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-data class ArchivedLesson(
-    val date: String,
-    val subject: String,
-    val group: String,
-    val students: Int,
-    val curator: String
-)
+import com.attendance.shared.ArchivedLesson
 
 @Composable
 fun ArchiveTab(archive: List<ArchivedLesson>) {
@@ -32,7 +25,12 @@ fun ArchiveTab(archive: List<ArchivedLesson>) {
             Card(Modifier.fillMaxWidth()) {
                 ListItem(
                     headlineContent = { Text("${lesson.date} · ${lesson.subject}") },
-                    supportingContent = { Text("${lesson.group} · ${lesson.students} студентов · Куратор: ${lesson.curator}") }
+                    supportingContent = {
+                        Text(
+                            "${lesson.groupId} · ${lesson.studentCount} студентов · Куратор: ${lesson.curatorId} · " +
+                                "Прис.: ${lesson.present} / Уваж.: ${lesson.absentExcused} / Неув.: ${lesson.absentUnexcused}"
+                        )
+                    }
                 )
             }
         }

@@ -128,7 +128,64 @@ fun main() {
     eq("ключ хранения", lesson.storageKey, "2026-09-20|Математика")
     eq("id занятия", lesson.id, "ИС-21/2026-09-20/Математика")
 
+    // --- JournalStore: единый формат хранения
+    val kv = InMemoryStore()
+    val store = JournalStore(kv)
+    val groupId = DemoData.GROUP_ID
+    val students = store.loadStudents(groupId)
+    eq("демо-студентов 8", students.size, 8)
+
+    var storeMarks = store.loadMarks(lesson, students)
+    eq("по умолчанию отметок нет", storeMarks[0].headman, null)
+    storeMarks = storeMarks.mapIndexed { i, m ->
+        if (i == 0) m.copy(headman = AttendanceStatus.PRESENT, teacher = AttendanceStatus.UNEXCUSED) else m
+    }
+    store.saveMarks(lesson, storeMarks)
+    val loaded = store.loadMarks(lesson, students)
+    eq("сохранение/чтение headman", loaded[0].headman, AttendanceStatus.PRESENT)
+    eq("сохранение/чтение teacher", loaded[0].teacher, AttendanceStatus.UNEXCUSED)
+    ok("после чтения конфликт сохраняется", loaded[0].hasConflict)
+
+    eq("closeLesson при конфликте возвращает null", store.closeLesson(lesson, loaded, "Куратор"), null)
+    ok("занятие не помечено закрытым", !store.isLessonClosed(lesson.id))
+    eq("архив пуст", store.loadArchive().size, 0)
+
+    val storeResolved = loaded.mapIndexed { i, m -> if (i == 0) AttendanceRules.acceptTeacher(m) else m }
+    store.saveMarks(lesson, storeResolved)
+    val archived = store.closeLesson(lesson, storeResolved, "Куратор")
+    ok("после разрешения занятие закрывается", archived != null)
+    ok("занятие помечено закрытым", store.isLessonClosed(lesson.id))
+    eq("в архиве одна запись", store.loadArchive().size, 1)
+    eq("архив сохранил дату", store.loadArchive()[0].date, LocalDate.of(2026, 9, 20))
+    eq("архив сохранил предмет", store.loadArchive()[0].subject, "Математика")
+    eq("архив посчитал неуваж.", store.loadArchive()[0].absentUnexcused, 1)
+
+    val store2 = JournalStore(kv)
+    eq("архив переживает перезапуск", store2.loadArchive().size, 1)
+    ok("признак закрытия переживает перезапуск", store2.isLessonClosed(lesson.id))
+
+    val stats = store2.statisticsFor(groupId, students)
+    eq("статистика по 8 студентам", stats.size, 8)
+    eq("у первого одно неуваж.", stats[0].absentUnexcused, 1)
+    eq("процент первого 0%", stats[0].attendancePercent, 0)
+    eq("у второго 100%", stats[1].attendancePercent, 100)
+
+    val newStudents = students + Student("s9", "Новый Студент", groupId)
+    store2.saveStudents(groupId, newStudents)
+    eq("студенты переживают перезапуск", JournalStore(kv).loadStudents(groupId).size, 9)
+
+    eq("вкладки студента", tabsFor(Role.STUDENT).map { it.label }, listOf("Статистика", "Настройки"))
+    ok("вкладки куратора содержат журнал и архив", tabsFor(Role.CURATOR).containsAll(listOf(AppTab.JOURNAL, AppTab.ARCHIVE)))
+
     println()
     println("Итого: $passed прошло, $failed упало")
     if (failed > 0) exitProcess(1)
+}
+
+private class InMemoryStore : KeyValueStore {
+    private val map = linkedMapOf<String, String>()
+    override fun get(key: String): String? = map[key]
+    override fun put(key: String, value: String) { map[key] = value }
+    override fun remove(key: String) { map.remove(key) }
+    override fun allKeys(): Set<String> = map.keys.toSet()
 }

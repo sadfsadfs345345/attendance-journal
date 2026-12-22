@@ -5,7 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,30 +19,37 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.attendance.shared.AttendanceRules
+import com.attendance.shared.DemoData
+import com.attendance.shared.Role
 
 @Composable
-fun StatisticsTab() {
-    val students  = remember { AppSettings.getStudents() }
-    val threshold = 0.75f
-    val percents  = remember {
-        val base = listOf(.92f,.68f,.85f,.55f,.97f,.78f,.60f,.91f,.73f,.88f)
-        List(students.size) { i -> base.getOrElse(i) { (65..98).random() / 100f } }
+fun StatisticsTab(role: Role = Role.HEADMAN, userName: String = "") {
+    val allStats = remember {
+        val store = AppSettings.journal
+        val students = store.loadStudents(DemoData.GROUP_ID)
+        store.statisticsFor(DemoData.GROUP_ID, students)
     }
+    val stats = remember(allStats, role, userName) {
+        if (role == Role.STUDENT) {
+            allStats.filter { it.studentName.equals(userName, ignoreCase = true) }.ifEmpty { allStats.take(1) }
+        } else allStats
+    }
+    val threshold = AttendanceRules.MIN_ATTENDANCE_PERCENT / 100f
+    val percents = stats.map { it.attendancePercent / 100f }
     val avgPct = if (percents.isEmpty()) 0f else percents.average().toFloat()
-    val atRisk = percents.count { it < threshold }
-    val above  = percents.count { it >= threshold }
+    val atRisk = stats.count { it.isAtRisk }
+    val above = stats.size - atRisk
 
     Column(Modifier.fillMaxSize()) {
-        Text("Статистика посещаемости",
+        Text("Статистика посещаемости · ${role.displayName}",
             fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(20.dp))
 
-        // Top ring dashboard row
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Big avg ring
             Card(
                 Modifier.weight(1.2f).aspectRatio(1f),
                 shape = RoundedCornerShape(20.dp),
@@ -56,27 +62,26 @@ fun StatisticsTab() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
                         DesktopRing(
-                            pct   = avgPct,
+                            pct = avgPct,
                             color = if (avgPct >= threshold) Color(0xFF43A047) else Color(0xFFE53935),
-                            size  = 110.dp,
-                            stroke= 12.dp,
+                            size = 110.dp,
+                            stroke = 12.dp,
                             label = "%.0f%%".format(avgPct * 100)
                         )
                     }
                 }
             }
-            // Small rings column
             Column(Modifier.weight(2f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     MiniRingCard(
-                        pct = above.toFloat() / students.size.coerceAtLeast(1),
+                        pct = above.toFloat() / stats.size.coerceAtLeast(1),
                         color = Color(0xFF43A047),
                         title = "Норма (≥ 75%)",
                         value = "$above чел.",
                         modifier = Modifier.weight(1f)
                     )
                     MiniRingCard(
-                        pct = atRisk.toFloat() / students.size.coerceAtLeast(1),
+                        pct = atRisk.toFloat() / stats.size.coerceAtLeast(1),
                         color = Color(0xFFE53935),
                         title = "Под угрозой",
                         value = "$atRisk чел.",
@@ -88,7 +93,7 @@ fun StatisticsTab() {
                         pct = 1f,
                         color = MaterialTheme.colorScheme.primary,
                         title = "Всего",
-                        value = "${students.size} чел.",
+                        value = "${stats.size} чел.",
                         modifier = Modifier.weight(1f)
                     )
                     MiniRingCard(
@@ -110,10 +115,11 @@ fun StatisticsTab() {
         Spacer(Modifier.height(8.dp))
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(students.size) { i ->
-                val name  = students[i].split(" ").take(2).joinToString(" ")
-                val pct   = percents.getOrElse(i) { 0.80f }
-                val risk  = pct < threshold
+            items(stats.size) { i ->
+                val stat = stats[i]
+                val name = stat.studentName
+                val pct = percents.getOrElse(i) { 0f }
+                val risk = stat.isAtRisk
                 val color = when { pct >= .85f -> Color(0xFF43A047); pct >= threshold -> Color(0xFFFB8C00); else -> Color(0xFFE53935) }
                 var target by remember { mutableFloatStateOf(0f) }
                 LaunchedEffect(Unit) { target = pct }
@@ -122,10 +128,16 @@ fun StatisticsTab() {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
                     elevation = CardDefaults.cardElevation(2.dp)) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DesktopRing(pct, color, 56.dp, 6.dp, "%.0f%%".format(pct*100), fontSize = 11)
+                        DesktopRing(pct, color, 56.dp, 6.dp, "%.0f%%".format(pct * 100), fontSize = 11)
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
                             Text(name, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Пропусков: ${stat.absentUnexcused} неув. / ${stat.absentExcused} уваж. · " +
+                                    "риск: ${stat.risk.name}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             Spacer(Modifier.height(6.dp))
                             LinearProgressIndicator(
                                 progress = { anim },

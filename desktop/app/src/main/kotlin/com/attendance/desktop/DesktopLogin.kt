@@ -7,7 +7,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.attendance.desktop.model.Role
+import com.attendance.shared.Role
 
 @Composable
 fun DesktopLoginScreen(onLogin: (Role) -> Unit) {
@@ -29,7 +29,7 @@ fun DesktopLoginScreen(onLogin: (Role) -> Unit) {
                     Text("⌄", fontSize = 18.sp)
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    Role.values().forEach { option ->
+                    Role.entries.forEach { option ->
                         DropdownMenuItem(
                             text = { Text(option.displayName) },
                             onClick = { role = option; expanded = false }

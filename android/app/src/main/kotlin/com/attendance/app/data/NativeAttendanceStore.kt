@@ -1,24 +1,28 @@
 package com.attendance.app.data
 
 import android.content.Context
+import com.attendance.shared.JournalStore
+import com.attendance.shared.KeyValueStore
 
-/** Small offline-first store used by the native demo until a backend is connected. */
-class NativeAttendanceStore(context: Context) {
+/**
+ * Локальное хранилище на SharedPreferences. Формат ключей общий с Windows —
+ * см. com.attendance.shared.JournalStore.
+ */
+class NativeAttendanceStore(context: Context) : KeyValueStore {
     private val prefs = context.getSharedPreferences("attendance_records", Context.MODE_PRIVATE)
 
-    private fun key(date: String, subject: String, student: String) =
-        "${date.trim()}|${subject.trim()}|${student.trim()}"
+    override fun get(key: String): String? = prefs.getString(key, null)
 
-    fun status(date: String, subject: String, student: String, fallback: String): String =
-        prefs.getString(key(date, subject, student), fallback) ?: fallback
-
-    fun saveStatus(date: String, subject: String, student: String, value: String) {
-        prefs.edit().putString(key(date, subject, student), value).apply()
+    override fun put(key: String, value: String) {
+        prefs.edit().putString(key, value).apply()
     }
 
-    fun clearSession(date: String, subject: String, students: List<String>) {
-        val editor = prefs.edit()
-        students.forEach { editor.remove(key(date, subject, it)) }
-        editor.apply()
+    override fun remove(key: String) {
+        prefs.edit().remove(key).apply()
     }
+
+    override fun allKeys(): Set<String> = prefs.all.keys.toSet()
+
+    /** Единый журнал: отметки, архив и студенты. */
+    val journal: JournalStore = JournalStore(this)
 }

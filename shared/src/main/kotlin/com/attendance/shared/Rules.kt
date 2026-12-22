@@ -149,6 +149,20 @@ object AttendanceRules {
         }
         return sb.toString()
     }
+
+    /** CSV одного занятия: дата, предмет, студент, итоговая отметка. */
+    fun lessonCsv(lesson: Lesson, students: List<Student>, marks: List<AttendanceMarks>): String {
+        val byId = marks.associateBy { it.studentId }
+        val sb = StringBuilder("Дата,Предмет,Студент,Статус\n")
+        for (student in students) {
+            val status = byId[student.id]?.effective ?: AttendanceStatus.PRESENT
+            sb.append(csvField(lesson.date.toString())).append(',')
+                .append(csvField(lesson.subject)).append(',')
+                .append(csvField(student.fullName)).append(',')
+                .append(csvField(status.label)).append('\n')
+        }
+        return sb.toString()
+    }
 }
 
 /** Причина, по которой занятие нельзя закрыть. */
