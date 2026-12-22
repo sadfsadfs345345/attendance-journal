@@ -22,6 +22,14 @@ object RolePermissions {
     /** Ведение списка студентов — куратор и директор. */
     fun canManageStudents(role: Role): Boolean = role == Role.CURATOR || role == Role.DIRECTOR
 
+    /** Назначение преподавателей на группу — куратор и директор. */
+    fun canAssignTeachers(role: Role): Boolean = role == Role.CURATOR || role == Role.DIRECTOR
+
+    /** Создавать группы и назначать кураторов может только директор. */
+    fun canManageGroups(role: Role): Boolean = role == Role.DIRECTOR
+
+    fun canManageCurators(role: Role): Boolean = role == Role.DIRECTOR
+
     /** Видеть статистику всей группы; студент видит только себя. */
     fun canViewAllStatistics(role: Role): Boolean = role != Role.STUDENT
 

@@ -20,14 +20,15 @@ import com.attendance.shared.Student
 @Composable
 fun StudentsTab() {
     val store = AppSettings.journal
-    var students by remember { mutableStateOf(store.loadStudents(DemoData.GROUP_ID)) }
+    val groupId = store.currentGroup
+    var students by remember(groupId) { mutableStateOf(store.loadStudents(groupId)) }
     var expelled by remember { mutableStateOf(store.loadExpelled()) }
     var newName by remember { mutableStateOf("") }
     var expelTarget by remember { mutableStateOf<Student?>(null) }
     var restoreTarget by remember { mutableStateOf<ExpelledStudent?>(null) }
 
     fun refresh() {
-        students = store.loadStudents(DemoData.GROUP_ID)
+        students = store.loadStudents(groupId)
         expelled = store.loadExpelled()
     }
 
@@ -53,7 +54,7 @@ fun StudentsTab() {
             Button(onClick = {
                 if (newName.isNotBlank()) {
                     val next = (students.maxOfOrNull { it.id.removePrefix("s").toIntOrNull() ?: 0 } ?: 0) + 1
-                    store.saveStudents(DemoData.GROUP_ID, students + Student("s$next", newName.trim(), DemoData.GROUP_ID))
+                    store.saveStudents(groupId, students + Student("s$next", newName.trim(), groupId))
                     newName = ""
                     refresh()
                 }
@@ -138,7 +139,7 @@ fun StudentsTab() {
             text = { Text("«${student.fullName}» будет переведён в отчисленные на ${store.retentionDays} дн.") },
             confirmButton = {
                 TextButton(onClick = {
-                    store.expelStudent(student.id, DemoData.GROUP_ID, store.retentionDays)
+                    store.expelStudent(student.id, groupId, store.retentionDays)
                     expelTarget = null
                     refresh()
                 }) { Text("Отчислить", color = Color(0xFFD32F2F)) }

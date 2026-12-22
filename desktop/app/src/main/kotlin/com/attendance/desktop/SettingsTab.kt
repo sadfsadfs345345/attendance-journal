@@ -8,15 +8,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.attendance.shared.DemoData
+import com.attendance.shared.Role
 import com.attendance.shared.syncWithServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsTab(onThemeChange: (Boolean) -> Unit = {}) {
+fun SettingsTab(role: Role, userName: String, onThemeChange: (Boolean) -> Unit = {}) {
     val scope = rememberCoroutineScope()
+    var currentGroup by remember { mutableStateOf(AppSettings.journal.currentGroup) }
+    val groups = remember(role, userName) {
+        AppSettings.journal.groupsForRole(role, userName).ifEmpty { listOf(AppSettings.journal.currentGroup) }
+    }
     var serverUrl     by remember { mutableStateOf(AppSettings.serverUrl) }
     var retentionDays by remember { mutableStateOf(AppSettings.journal.retentionDays.toString()) }
     var darkTheme     by remember { mutableStateOf(AppSettings.darkTheme) }
@@ -32,6 +36,32 @@ fun SettingsTab(onThemeChange: (Boolean) -> Unit = {}) {
 
         Card(Modifier.fillMaxWidth(0.65f), elevation = CardDefaults.cardElevation(2.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Учебная группа",
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    groups.forEach { group ->
+                        FilterChip(
+                            selected = currentGroup == group,
+                            onClick = {
+                                currentGroup = group
+                                AppSettings.journal.currentGroup = group
+                            },
+                            label = { Text(group) },
+                        )
+                    }
+                }
+                Text(
+                    if (role == Role.CURATOR) "Группы назначаются директором"
+                    else "Выберите группу, с которой работаете",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        Card(Modifier.fillMaxWidth(0.65f), elevation = CardDefaults.cardElevation(2.dp)) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Подключение к серверу",
                     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it; saved = false },
@@ -41,7 +71,7 @@ fun SettingsTab(onThemeChange: (Boolean) -> Unit = {}) {
                         syncMsg = "Синхронизация..."
                         scope.launch {
                             val res = withContext(Dispatchers.IO) {
-                                AppSettings.journal.syncWithServer(serverUrl, DemoData.GROUP_ID)
+                                AppSettings.journal.syncWithServer(serverUrl, AppSettings.journal.currentGroup)
                             }
                             syncMsg = res.message
                             syncOk = res.success
