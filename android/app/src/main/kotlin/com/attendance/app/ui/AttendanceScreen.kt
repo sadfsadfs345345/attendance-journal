@@ -1,5 +1,7 @@
 package com.attendance.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -17,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -131,6 +134,24 @@ private fun JournalView(role: Role, journal: JournalStore, onLessonClosed: () ->
     val decision = remember(marks) { AttendanceRules.canClose(marks) }
     val conflicts = remember(marks) { AttendanceRules.conflicts(marks) }
     val unfilled = remember(marks) { AttendanceRules.unfilledByHeadman(marks) }
+    val ctx = LocalContext.current
+    val exportCsv = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            val l = lesson
+            if (l == null) {
+                message = "Сначала укажите корректную дату"
+            } else {
+                runCatching {
+                    ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(AttendanceRules.lessonCsv(l, students, marks).toByteArray(Charsets.UTF_8))
+                    }
+                    message = "CSV сохранён"
+                }.onFailure { message = "Ошибка: ${it.message}" }
+            }
+        }
+    }
 
     fun save(updated: List<AttendanceMarks>) {
         storedMarks = updated
@@ -271,6 +292,9 @@ private fun JournalView(role: Role, journal: JournalStore, onLessonClosed: () ->
                     enabled = !closed && lesson != null,
                     modifier = Modifier.weight(1f),
                 ) { Text("Сохранить") }
+            }
+            if (role != Role.STUDENT && lesson != null) {
+                OutlinedButton(onClick = { exportCsv.launch("journal_${lesson.date}.csv") }) { Text("CSV") }
             }
             message?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
         }

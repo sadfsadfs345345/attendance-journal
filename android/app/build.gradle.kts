@@ -1,7 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.kotlin.kapt)
 }
 
 android {
@@ -12,8 +11,8 @@ android {
         applicationId = "com.attendance.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0.0"
     }
 
     buildTypes {
@@ -70,11 +69,6 @@ dependencies {
     implementation(libs.androidx.icons.extended)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.gson)
-
-    // Room
-    implementation(libs.room.runtime)
-    implementation(libs.room.ktx)
-    kapt(libs.room.compiler)
 
     debugImplementation(libs.androidx.ui.tooling)
 }
