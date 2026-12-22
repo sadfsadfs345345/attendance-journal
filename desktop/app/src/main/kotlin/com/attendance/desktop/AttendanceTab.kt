@@ -18,6 +18,7 @@ import com.attendance.shared.ArchivedLesson
 import com.attendance.shared.DemoData
 import com.attendance.shared.Lesson
 import com.attendance.shared.Role
+import com.attendance.shared.RolePermissions
 import java.io.File
 import java.time.LocalDate
 
@@ -34,6 +35,7 @@ fun AttendanceTab(role: Role, onLessonClosed: (ArchivedLesson) -> Unit = {}) {
     }
     var storedMarks by remember { mutableStateOf<List<AttendanceMarks>>(emptyList()) }
     var closed by remember { mutableStateOf(false) }
+    var confirmClose by remember { mutableStateOf(false) }
 
     LaunchedEffect(lesson?.id) {
         if (lesson != null) {
@@ -67,6 +69,18 @@ fun AttendanceTab(role: Role, onLessonClosed: (ArchivedLesson) -> Unit = {}) {
         val updated = marks.map { m -> if (m.studentId == studentId) transform(m) else m }
         save(updated)
         saveMsg = ""
+    }
+
+    fun performClose() {
+        val l = lesson ?: return
+        val archived = store.closeLesson(l, marks, DemoData.defaultUserName(Role.CURATOR))
+        if (archived != null) {
+            closed = true
+            onLessonClosed(archived)
+            saveMsg = "✓ Занятие закрыто и добавлено в архив"
+        } else {
+            saveMsg = "Нельзя закрыть: есть неразрешённые расхождения"
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -108,7 +122,7 @@ fun AttendanceTab(role: Role, onLessonClosed: (ArchivedLesson) -> Unit = {}) {
                 )
             }
         }
-        if (role == Role.CURATOR && !closed && conflicts.isNotEmpty()) {
+        if (RolePermissions.canResolveConflicts(role) && !closed && conflicts.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Surface(color = MaterialTheme.colorScheme.errorContainer) {
                 Text(
@@ -118,14 +132,14 @@ fun AttendanceTab(role: Role, onLessonClosed: (ArchivedLesson) -> Unit = {}) {
                 )
             }
         }
-        if (role == Role.CURATOR && !closed && unfilled.isNotEmpty()) {
+        if (RolePermissions.canResolveConflicts(role) && !closed && unfilled.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             Text(
                 "${unfilled.size} студ. без отметки старосты",
                 color = Color(0xFFB7791F), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             )
         }
-        if (role == Role.HEADMAN && !closed) {
+        if (RolePermissions.canMarkAllPresent(role) && !closed) {
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = {
                 save(marks.map { it.copy(headman = AttendanceStatus.PRESENT) })
@@ -158,7 +172,7 @@ fun AttendanceTab(role: Role, onLessonClosed: (ArchivedLesson) -> Unit = {}) {
                     Role.CURATOR -> mark.curator
                     else -> mark.effective
                 }
-                val editable = !closed && (role == Role.HEADMAN || role == Role.TEACHER || role == Role.CURATOR)
+                val editable = !closed && RolePermissions.canEditJournal(role)
 
                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Row(
@@ -204,7 +218,7 @@ fun AttendanceTab(role: Role, onLessonClosed: (ArchivedLesson) -> Unit = {}) {
                             )
                         }
                     }
-                    if (role == Role.CURATOR && !closed && mark.hasConflict) {
+                    if (RolePermissions.canResolveConflicts(role) && !closed && mark.hasConflict) {
                         Row(
                             Modifier.fillMaxWidth().padding(start = 44.dp, end = 12.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -253,19 +267,9 @@ fun AttendanceTab(role: Role, onLessonClosed: (ArchivedLesson) -> Unit = {}) {
                 }.onFailure { saveMsg = "Ошибка: ${it.message}" }
             }) { Text("Экспорт CSV") }
 
-            if (role == Role.CURATOR) {
+            if (RolePermissions.canCloseLesson(role)) {
                 Button(
-                    onClick = {
-                        val l = lesson ?: return@Button
-                        val archived = store.closeLesson(l, marks, DemoData.defaultUserName(Role.CURATOR))
-                        if (archived != null) {
-                            closed = true
-                            onLessonClosed(archived)
-                            saveMsg = "✓ Занятие закрыто и добавлено в архив"
-                        } else {
-                            saveMsg = "Нельзя закрыть: есть неразрешённые расхождения"
-                        }
-                    },
+                    onClick = { if (lesson != null && decision.allowed) confirmClose = true },
                     enabled = lesson != null && !closed && decision.allowed,
                 ) { Text(if (closed) "Занятие закрыто" else "Закрыть занятие") }
             }
@@ -278,5 +282,20 @@ fun AttendanceTab(role: Role, onLessonClosed: (ArchivedLesson) -> Unit = {}) {
                 )
             }
         }
+    }
+
+    if (confirmClose) {
+        AlertDialog(
+            onDismissRequest = { confirmClose = false },
+            title = { Text("Закрыть занятие?") },
+            text = { Text("Действие необратимо. Дата: ${lesson?.date}") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClose = false
+                    performClose()
+                }) { Text("Да, закрыть") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClose = false }) { Text("Отмена") } },
+        )
     }
 }

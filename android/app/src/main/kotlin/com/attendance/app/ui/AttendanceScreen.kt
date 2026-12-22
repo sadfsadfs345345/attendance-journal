@@ -27,7 +27,9 @@ import com.attendance.shared.ArchivedLesson
 import com.attendance.shared.DemoData
 import com.attendance.shared.JournalStore
 import com.attendance.shared.Lesson
+import com.attendance.shared.RequestStatus
 import com.attendance.shared.Role
+import com.attendance.shared.RolePermissions
 import com.attendance.shared.Student
 import com.attendance.shared.tabsFor
 import java.time.LocalDate
@@ -83,7 +85,7 @@ fun AttendanceScreen(role: Role, userName: String, store: NativeAttendanceStore,
                 AppTab.STATISTICS -> StatisticsView(role, userName, journal)
                 AppTab.STUDENTS -> StudentsView(journal)
                 AppTab.ARCHIVE -> ArchiveView(archive)
-                AppTab.REQUESTS -> RequestsView(role) { notice = it }
+                AppTab.REQUESTS -> RequestsView(role, journal) { notice = it }
                 AppTab.SETTINGS -> AndroidSettingsScreen()
                 null -> {}
             }
@@ -103,6 +105,7 @@ private fun JournalView(role: Role, journal: JournalStore, onLessonClosed: () ->
     var storedMarks by remember { mutableStateOf<List<AttendanceMarks>>(emptyList()) }
     var closed by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var confirmClose by remember { mutableStateOf(false) }
 
     LaunchedEffect(lesson?.id) {
         if (lesson != null) {
@@ -133,6 +136,18 @@ private fun JournalView(role: Role, journal: JournalStore, onLessonClosed: () ->
         if (closed) return
         save(marks.map { m -> if (m.studentId == studentId) transform(m) else m })
         message = null
+    }
+
+    fun performClose() {
+        val l = lesson ?: return
+        val archived = journal.closeLesson(l, marks, DemoData.defaultUserName(Role.CURATOR))
+        if (archived != null) {
+            closed = true
+            onLessonClosed()
+            message = "Занятие закрыто и отправлено в архив"
+        } else {
+            message = "Нельзя закрыть: есть неразрешённые расхождения"
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -169,7 +184,7 @@ private fun JournalView(role: Role, journal: JournalStore, onLessonClosed: () ->
                 )
             }
         }
-        if (role == Role.CURATOR && !closed && conflicts.isNotEmpty()) {
+        if (RolePermissions.canResolveConflicts(role) && !closed && conflicts.isNotEmpty()) {
             Card(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
@@ -181,7 +196,7 @@ private fun JournalView(role: Role, journal: JournalStore, onLessonClosed: () ->
                 )
             }
         }
-        if (role == Role.CURATOR && !closed && unfilled.isNotEmpty()) {
+        if (RolePermissions.canResolveConflicts(role) && !closed && unfilled.isNotEmpty()) {
             Text(
                 "${unfilled.size} студ. без отметки старосты",
                 color = Color(0xFFB7791F), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
@@ -198,7 +213,7 @@ private fun JournalView(role: Role, journal: JournalStore, onLessonClosed: () ->
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        if (role == Role.HEADMAN && !closed && lesson != null) {
+        if (RolePermissions.canMarkAllPresent(role) && !closed && lesson != null) {
             OutlinedButton(
                 onClick = {
                     save(marks.map { it.copy(headman = AttendanceStatus.PRESENT) })
@@ -239,19 +254,9 @@ private fun JournalView(role: Role, journal: JournalStore, onLessonClosed: () ->
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (role == Role.CURATOR) {
+            if (RolePermissions.canCloseLesson(role)) {
                 Button(
-                    onClick = {
-                        val l = lesson ?: return@Button
-                        val archived = journal.closeLesson(l, marks, DemoData.defaultUserName(Role.CURATOR))
-                        if (archived != null) {
-                            closed = true
-                            onLessonClosed()
-                            message = "Занятие закрыто и отправлено в архив"
-                        } else {
-                            message = "Нельзя закрыть: есть неразрешённые расхождения"
-                        }
-                    },
+                    onClick = { if (lesson != null && decision.allowed) confirmClose = true },
                     enabled = lesson != null && !closed && decision.allowed,
                     modifier = Modifier.weight(1f),
                 ) { Text(if (closed) "Занятие закрыто" else "Закрыть занятие") }
@@ -264,6 +269,21 @@ private fun JournalView(role: Role, journal: JournalStore, onLessonClosed: () ->
             }
             message?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
         }
+    }
+
+    if (confirmClose) {
+        AlertDialog(
+            onDismissRequest = { confirmClose = false },
+            title = { Text("Закрыть занятие?") },
+            text = { Text("Действие необратимо. Дата: ${lesson?.date}") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClose = false
+                    performClose()
+                }) { Text("Да, закрыть") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClose = false }) { Text("Отмена") } },
+        )
     }
 }
 
@@ -285,7 +305,7 @@ private fun StudentAttendanceRow(
         Role.CURATOR -> mark.curator
         else -> mark.effective
     }
-    val editable = !closed && (role == Role.HEADMAN || role == Role.TEACHER || role == Role.CURATOR)
+    val editable = !closed && RolePermissions.canEditJournal(role)
     val effectiveColor = statusColor(mark.effective)
 
     Card(
@@ -329,7 +349,7 @@ private fun StudentAttendanceRow(
                     Text(mark.effective.label, color = effectiveColor, fontWeight = FontWeight.Bold)
                 }
             }
-            if (role == Role.CURATOR && !closed && mark.hasConflict) {
+            if (RolePermissions.canResolveConflicts(role) && !closed && mark.hasConflict) {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -418,6 +438,7 @@ private fun StudentsView(journal: JournalStore) {
     var students by remember { mutableStateOf(journal.loadStudents(DemoData.GROUP_ID)) }
     var newName by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<Student?>(null) }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -451,10 +472,7 @@ private fun StudentsView(journal: JournalStore) {
                         if (student.isHeadman) {
                             AssistChip(onClick = {}, label = { Text("Староста", fontSize = 11.sp) })
                         }
-                        TextButton(onClick = {
-                            students = students.filterNot { it.id == student.id }
-                            saved = false
-                        }) { Text("Удалить") }
+                        TextButton(onClick = { deleteTarget = student }) { Text("Удалить") }
                     }
                 }
             }
@@ -468,6 +486,22 @@ private fun StudentsView(journal: JournalStore) {
             Text("✓ Список сохранён", Modifier.padding(top = 8.dp),
                 color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         }
+    }
+
+    deleteTarget?.let { student ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Удалить студента?") },
+            text = { Text("«${student.fullName}» будет удалён из списка. Не забудьте сохранить список.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    students = students.filterNot { it.id == student.id }
+                    deleteTarget = null
+                    saved = false
+                }) { Text("Удалить", color = Color(0xFFD32F2F)) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } },
+        )
     }
 }
 
@@ -500,14 +534,21 @@ private fun ArchiveView(archive: List<ArchivedLesson>) {
 }
 
 @Composable
-private fun RequestsView(role: Role, notice: (String) -> Unit) {
-    val requests = remember { DemoData.requests() }
-    var handled by remember { mutableStateOf(setOf<String>()) }
-    val visible = requests.filter { it.id !in handled }
+private fun RequestsView(role: Role, journal: JournalStore, notice: (String) -> Unit) {
+    var refresh by remember { mutableStateOf(0) }
+    val all = remember(refresh) { journal.loadRequests() }
+    val visible = remember(all, role) { RolePermissions.visibleRequests(role, all) }
+    val pending = visible.count { it.status == RequestStatus.PENDING }
+
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Text("Заявки на регистрацию", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Заявки на регистрацию", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("Ожидают: $pending", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         if (visible.isEmpty()) {
-            item { Text("Новых заявок нет", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { Text("Заявок нет", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         items(visible, key = { it.id }) { request ->
             Card {
@@ -520,16 +561,37 @@ private fun RequestsView(role: Role, notice: (String) -> Unit) {
                         Text(request.fullName, fontWeight = FontWeight.SemiBold)
                         Text(
                             "${request.requestedRole.displayName} · ${request.email}" +
-                                (request.groupId?.let { " · $it" } ?: ""),
+                                (request.groupId?.let { " · $it" } ?: "") +
+                                " · ${requestStatusLabel(request.status)}",
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    TextButton(onClick = {
-                        handled = handled + request.id
-                        notice("Заявка ${request.fullName} одобрена")
-                    }) { Text("Одобрить") }
+                    if (request.status == RequestStatus.PENDING) {
+                        TextButton(onClick = {
+                            val result = journal.approveRequest(request.id, role)
+                            refresh++
+                            notice(
+                                if (result != null) "Заявка ${request.fullName} одобрена"
+                                else "Нет прав на эту заявку"
+                            )
+                        }) { Text("Одобрить") }
+                        TextButton(onClick = {
+                            val result = journal.rejectRequest(request.id, role)
+                            refresh++
+                            notice(
+                                if (result != null) "Заявка ${request.fullName} отклонена"
+                                else "Нет прав на эту заявку"
+                            )
+                        }) { Text("Отклонить") }
+                    }
                 }
             }
         }
     }
+}
+
+private fun requestStatusLabel(status: RequestStatus): String = when (status) {
+    RequestStatus.PENDING -> "ожидает"
+    RequestStatus.APPROVED -> "одобрена"
+    RequestStatus.REJECTED -> "отклонена"
 }

@@ -177,6 +177,37 @@ fun main() {
     eq("вкладки студента", tabsFor(Role.STUDENT).map { it.label }, listOf("Статистика", "Настройки"))
     ok("вкладки куратора содержат журнал и архив", tabsFor(Role.CURATOR).containsAll(listOf(AppTab.JOURNAL, AppTab.ARCHIVE)))
 
+    // --- права доступа по ролям
+    ok("староста может отмечать", RolePermissions.canEditJournal(Role.HEADMAN))
+    ok("учитель может отмечать", RolePermissions.canEditJournal(Role.TEACHER))
+    ok("куратор может отмечать", RolePermissions.canEditJournal(Role.CURATOR))
+    ok("студент не может отмечать", !RolePermissions.canEditJournal(Role.STUDENT))
+    ok("директор не может отмечать", !RolePermissions.canEditJournal(Role.DIRECTOR))
+    ok("закрывать занятие может только куратор",
+        RolePermissions.canCloseLesson(Role.CURATOR) &&
+            !RolePermissions.canCloseLesson(Role.TEACHER) &&
+            !RolePermissions.canCloseLesson(Role.DIRECTOR))
+    ok("статистику группы видит не только студент", RolePermissions.canViewAllStatistics(Role.TEACHER))
+    ok("студент не видит статистику группы", !RolePermissions.canViewAllStatistics(Role.STUDENT))
+
+    // --- заявки: видимость и обработка
+    val rkv = InMemoryStore()
+    val rstore = JournalStore(rkv)
+    val allRequests = rstore.loadRequests()
+    eq("демо-заявок 4", allRequests.size, 4)
+    eq("куратор видит 2 заявки студентов", rstore.requestsFor(Role.CURATOR).size, 2)
+    eq("директор видит 2 заявки учителя и куратора", rstore.requestsFor(Role.DIRECTOR).size, 2)
+    eq("учитель не видит заявок", rstore.requestsFor(Role.TEACHER).size, 0)
+    eq("куратор не может одобрить заявку учителя",
+        rstore.approveRequest("r3", Role.CURATOR), null)
+    val approvedStudent = rstore.approveRequest("r1", Role.CURATOR)
+    ok("куратор одобрил заявку студента", approvedStudent?.status == RequestStatus.APPROVED)
+    ok("студент добавлен в группу", rstore.loadStudents(DemoData.GROUP_ID).any { it.fullName == "Зайцев Кирилл" })
+    eq("повторно одобрить нельзя", rstore.approveRequest("r1", Role.CURATOR), null)
+    val rejectedTeacher = rstore.rejectRequest("r3", Role.DIRECTOR)
+    ok("директор отклонил заявку учителя", rejectedTeacher?.status == RequestStatus.REJECTED)
+    ok("заявки переживают перезапуск", JournalStore(rkv).loadRequests().first { it.id == "r1" }.status == RequestStatus.APPROVED)
+
     println()
     println("Итого: $passed прошло, $failed упало")
     if (failed > 0) exitProcess(1)

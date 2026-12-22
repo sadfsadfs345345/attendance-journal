@@ -232,4 +232,67 @@ class JournalStore(private val kv: KeyValueStore) {
     fun saveStudents(groupId: String, students: List<Student>) {
         kv.put(studentsKey(groupId), students.joinToString("\n", transform = ::encodeStudent))
     }
+
+    // ------------------------------------------------------------ заявки
+
+    private fun encodeRequest(r: RegistrationRequest): String = listOf(
+        r.id, r.fullName, r.email, r.requestedRole.name,
+        r.groupId ?: "-", r.createdAtMillis.toString(), r.status.name,
+    ).joinToString("\u001F")
+
+    private fun decodeRequest(line: String): RegistrationRequest? {
+        val p = line.split("\u001F")
+        if (p.size < 7) return null
+        val role = Role.fromName(p[3]) ?: return null
+        val status = RequestStatus.entries.firstOrNull { it.name.equals(p[6], true) } ?: RequestStatus.PENDING
+        return RegistrationRequest(
+            id = p[0], fullName = p[1], email = p[2], requestedRole = role,
+            groupId = p[4].takeIf { it != "-" && it.isNotBlank() },
+            createdAtMillis = p[5].toLongOrNull() ?: 0L,
+            status = status,
+        )
+    }
+
+    /** Если заявок ещё не сохраняли — отдаём демо-набор. */
+    fun loadRequests(): List<RegistrationRequest> {
+        val raw = kv.get("requests") ?: return DemoData.requests()
+        if (raw.isBlank()) return emptyList()
+        return raw.lineSequence().mapNotNull(::decodeRequest).toList()
+    }
+
+    fun saveRequests(requests: List<RegistrationRequest>) {
+        kv.put("requests", requests.joinToString("\n", transform = ::encodeRequest))
+    }
+
+    fun requestsFor(role: Role): List<RegistrationRequest> =
+        RolePermissions.visibleRequests(role, loadRequests())
+
+    /** Одобрить заявку (только роль с правом на неё). Студент добавляется в группу. */
+    fun approveRequest(requestId: String, approverRole: Role): RegistrationRequest? {
+        val requests = loadRequests()
+        val request = requests.firstOrNull { it.id == requestId } ?: return null
+        if (request.status != RequestStatus.PENDING) return null
+        if (!RolePermissions.canApproveRequest(approverRole, request)) return null
+        val updated = request.copy(status = RequestStatus.APPROVED)
+        saveRequests(requests.map { if (it.id == requestId) updated else it })
+        if (request.requestedRole == Role.STUDENT) {
+            val groupId = request.groupId ?: DemoData.GROUP_ID
+            val students = loadStudents(groupId)
+            if (students.none { it.id == request.id }) {
+                saveStudents(groupId, students + Student(request.id, request.fullName, groupId))
+            }
+        }
+        return updated
+    }
+
+    /** Отклонить заявку (только роль с правом на неё). */
+    fun rejectRequest(requestId: String, approverRole: Role): RegistrationRequest? {
+        val requests = loadRequests()
+        val request = requests.firstOrNull { it.id == requestId } ?: return null
+        if (request.status != RequestStatus.PENDING) return null
+        if (!RolePermissions.canApproveRequest(approverRole, request)) return null
+        val updated = request.copy(status = RequestStatus.REJECTED)
+        saveRequests(requests.map { if (it.id == requestId) updated else it })
+        return updated
+    }
 }
