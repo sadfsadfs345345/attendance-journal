@@ -1,5 +1,6 @@
 package com.attendance.app.ui
 
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -29,6 +30,8 @@ import com.attendance.shared.AttendanceMarks
 import com.attendance.shared.AttendanceRules
 import com.attendance.shared.AttendanceStatus
 import com.attendance.shared.ArchivedLesson
+import com.attendance.shared.AuthClient
+import com.attendance.shared.AuthUser
 import com.attendance.shared.DemoData
 import com.attendance.shared.ExpelledStudent
 import com.attendance.shared.JournalStore
@@ -38,6 +41,9 @@ import com.attendance.shared.Role
 import com.attendance.shared.RolePermissions
 import com.attendance.shared.Student
 import com.attendance.shared.tabsFor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 private fun statusColor(status: AttendanceStatus): Color = when (status) {
@@ -88,7 +94,7 @@ fun AttendanceScreen(role: Role, userName: String, store: NativeAttendanceStore,
                 )
             }
             when (tabs.getOrNull(selectedTab)) {
-                AppTab.JOURNAL -> JournalView(role, journal, onLessonClosed = { archiveVersion++ })
+                AppTab.JOURNAL -> JournalView(role, userName, journal, onLessonClosed = { archiveVersion++ })
                 AppTab.STATISTICS -> StatisticsView(role, userName, journal)
                 AppTab.STUDENTS -> StudentsView(journal)
                 AppTab.MANAGEMENT -> ManagementView(journal)
@@ -102,7 +108,7 @@ fun AttendanceScreen(role: Role, userName: String, store: NativeAttendanceStore,
 }
 
 @Composable
-private fun JournalView(role: Role, journal: JournalStore, onLessonClosed: () -> Unit) {
+private fun JournalView(role: Role, userName: String, journal: JournalStore, onLessonClosed: () -> Unit) {
     val students = remember { journal.loadStudents(DemoData.GROUP_ID) }
     var subject by remember { mutableStateOf(DemoData.DEFAULT_SUBJECT) }
     var dateText by remember { mutableStateOf(LocalDate.now().toString()) }
@@ -166,7 +172,10 @@ private fun JournalView(role: Role, journal: JournalStore, onLessonClosed: () ->
 
     fun performClose() {
         val l = lesson ?: return
-        val archived = journal.closeLesson(l, marks, DemoData.defaultUserName(Role.CURATOR))
+        val archived = journal.closeLesson(
+            l, marks,
+            userName.ifBlank { DemoData.defaultUserName(Role.CURATOR) },
+        )
         if (archived != null) {
             closed = true
             onLessonClosed()
@@ -719,6 +728,99 @@ private fun ArchiveView(archive: List<ArchivedLesson>) {
 
 @Composable
 private fun RequestsView(role: Role, journal: JournalStore, notice: (String) -> Unit) {
+    if (journal.authToken.isNotBlank()) ServerRequestsView(journal) else LocalRequestsView(role, journal, notice)
+}
+
+@Composable
+private fun ServerRequestsView(journal: JournalStore) {
+    val ctx = LocalContext.current
+    val serverUrl = remember {
+        ctx.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .getString("server_url", "http://127.0.0.1:8787") ?: ""
+    }
+    val token = journal.authToken
+    val scope = rememberCoroutineScope()
+    var refresh by remember { mutableStateOf(0) }
+    var users by remember { mutableStateOf<List<AuthUser>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(false) }
+
+    LaunchedEffect(refresh) {
+        loading = true
+        val result = withContext(Dispatchers.IO) { AuthClient.pending(serverUrl, token) }
+        loading = false
+        if (result.ok) {
+            users = result.users
+        } else {
+            users = emptyList()
+            message = result.message
+            isError = true
+        }
+    }
+
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Заявки (сервер)", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("Ожидают: ${users.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        message?.let {
+            item {
+                Text(
+                    it, fontSize = 12.sp,
+                    color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        when {
+            loading -> item { Text("Загрузка...", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            users.isEmpty() -> item { Text("Новых заявок нет", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            else -> items(users, key = { it.id }) { user ->
+                Card {
+                    Row(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(user.name, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${user.role.displayName} · ${user.email}" +
+                                    (user.groupId?.let { " · $it" } ?: ""),
+                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = {
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    AuthClient.approveUser(serverUrl, token, user.id)
+                                }
+                                message = result.message
+                                isError = !result.ok
+                                refresh++
+                            }
+                        }) { Text("Одобрить") }
+                        TextButton(onClick = {
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    AuthClient.rejectUser(serverUrl, token, user.id)
+                                }
+                                message = result.message
+                                isError = !result.ok
+                                refresh++
+                            }
+                        }) { Text("Отклонить") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalRequestsView(role: Role, journal: JournalStore, notice: (String) -> Unit) {
     var refresh by remember { mutableStateOf(0) }
     val all = remember(refresh) { journal.loadRequests() }
     val visible = remember(all, role) { RolePermissions.visibleRequests(role, all) }

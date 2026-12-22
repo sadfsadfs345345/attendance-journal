@@ -8,7 +8,11 @@ import { createSyncServer } from './server.mjs';
 test('sync server: health, token, pull, push, conflict and persistence', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attendance-sync-'));
   const dataFile = path.join(dir, 'snapshots.json');
-  const { server } = createSyncServer({ dataFile, token: 'secret' });
+  const { server } = createSyncServer({
+    dataFile,
+    token: 'secret',
+    authDbFile: path.join(dir, 'auth.sqlite'),
+  });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
   const base = `http://127.0.0.1:${port}`;

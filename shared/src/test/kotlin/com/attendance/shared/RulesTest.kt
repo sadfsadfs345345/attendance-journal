@@ -347,6 +347,26 @@ fun main() {
         httpServer.stop(0)
     }
 
+    // --- MiniJson и токен авторизации
+    val jsonMap = MiniJson.parse(
+        MiniJson.stringify(mapOf("email" to "a@b.ru", "n" to 5, "ok" to true, "name" to "Ирина \"Куратор\""))
+    ) as Map<*, *>
+    eq("MiniJson: строка", jsonMap["email"], "a@b.ru")
+    eq("MiniJson: число", jsonMap["n"], 5L)
+    eq("MiniJson: boolean", jsonMap["ok"], true)
+    eq("MiniJson: экранирование", jsonMap["name"], "Ирина \"Куратор\"")
+    val nestedJson = MiniJson.parse("{\"user\":{\"role\":\"CURATOR\",\"name\":\"Ирина\"}}") as Map<*, *>
+    eq("MiniJson: вложенный объект", (nestedJson["user"] as Map<*, *>)["role"], "CURATOR")
+
+    val tokenStore = JournalStore(InMemoryStore())
+    tokenStore.authToken = "secret-token"
+    eq("токен сохраняется локально", tokenStore.authToken, "secret-token")
+    val backupCopy = JournalStore(InMemoryStore())
+    backupCopy.importBackup(tokenStore.exportBackup())
+    eq("токен не попадает в резервную копию", backupCopy.authToken, "")
+    tokenStore.authToken = ""
+    eq("токен очищается", tokenStore.authToken, "")
+
     println()
     println("Итого: $passed прошло, $failed упало")
     if (failed > 0) exitProcess(1)

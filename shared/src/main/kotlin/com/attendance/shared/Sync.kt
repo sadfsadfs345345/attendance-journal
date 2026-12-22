@@ -113,7 +113,8 @@ fun JournalStore.syncWithServer(
     if (base.isEmpty() || base.startsWith("https://your-backend")) {
         return SyncResult(false, "Не указан URL сервера — укажите его в Настройках")
     }
-    val server = SyncClient.fetch(base, groupId, token)
+    val effectiveToken = token.ifBlank { authToken }
+    val server = SyncClient.fetch(base, groupId, effectiveToken)
     if (!server.ok) return SyncResult(false, server.error, server.version)
 
     // Сервер новее — принимаем его данные.
@@ -126,7 +127,7 @@ fun JournalStore.syncWithServer(
     }
 
     // Локальная версия не старше серверной — отправляем свои данные.
-    val result = SyncClient.push(base, groupId, exportBackup(), server.version, token)
+    val result = SyncClient.push(base, groupId, exportBackup(), server.version, effectiveToken)
     return when (result.code) {
         200 -> {
             val v = if (result.version > 0) result.version else server.version + 1

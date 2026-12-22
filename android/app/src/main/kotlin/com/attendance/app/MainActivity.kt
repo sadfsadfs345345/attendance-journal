@@ -17,8 +17,11 @@ class MainActivity : ComponentActivity() {
         setContent { AttendanceTheme {
             val store = remember { NativeAttendanceStore(applicationContext) }
             var current by remember { mutableStateOf<Pair<Role, String>?>(null) }
-            if (current == null) LoginScreen { role, name -> current = role to name }
-            else AttendanceScreen(current!!.first, current!!.second, store) { current = null }
+            if (current == null) LoginScreen(store) { role, name -> current = role to name }
+            else AttendanceScreen(current!!.first, current!!.second, store) {
+                store.journal.authToken = ""
+                current = null
+            }
         } }
     }
 }
