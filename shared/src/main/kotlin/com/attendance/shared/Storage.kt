@@ -1,6 +1,7 @@
 package com.attendance.shared
 
 import java.time.LocalDate
+import java.util.Base64
 
 /*
  * Общие данные для обеих платформ: вкладки по ролям, демо-справочники и
@@ -419,5 +420,56 @@ class JournalStore(private val kv: KeyValueStore) {
 
     fun removeTeacherFromGroup(groupId: String, teacher: String) {
         saveGroupTeachers(groupId, loadGroupTeachers(groupId).filterNot { it.equals(teacher, ignoreCase = true) })
+    }
+
+    // ------------------------------------------------- резервная копия
+
+    private fun isJournalKey(key: String): Boolean =
+        key.startsWith("marks|") || key.startsWith("closed|") || key.startsWith("students|") ||
+            key.startsWith("group_teachers|") ||
+            key == "archive" || key == "requests" || key == "teachers" ||
+            key == "expelled" || key == "retention_days"
+
+    /**
+     * Экспорт всего журнала в текстовый формат (одинаков на Android и Windows).
+     * Строки: base64(ключ)=base64(значение). Подходит для резервной копии и sync.
+     */
+    fun exportBackup(): String {
+        val sb = StringBuilder(BACKUP_HEADER).append('\n')
+        val encoder = Base64.getEncoder()
+        kv.allKeys().filter(::isJournalKey).sorted().forEach { key ->
+            val value = kv.get(key) ?: return@forEach
+            sb.append(encoder.encodeToString(key.toByteArray(Charsets.UTF_8))).append('\t')
+                .append(encoder.encodeToString(value.toByteArray(Charsets.UTF_8))).append('\n')
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Импорт резервной копии. Сначала проверяет весь файл; при ошибке данные не меняются.
+     */
+    fun importBackup(data: String): Boolean {
+        val lines = data.trim().lines()
+        if (lines.firstOrNull() != BACKUP_HEADER) return false
+        val decoder = Base64.getDecoder()
+        val parsed = linkedMapOf<String, String>()
+        for (line in lines.drop(1)) {
+            if (line.isBlank()) continue
+            val tab = line.indexOf('\t')
+            if (tab <= 0) return false
+            val key = runCatching { String(decoder.decode(line.substring(0, tab).trim()), Charsets.UTF_8) }.getOrNull() ?: return false
+            val value = runCatching { String(decoder.decode(line.substring(tab + 1).trim()), Charsets.UTF_8) }.getOrNull() ?: return false
+            if (!isJournalKey(key)) return false
+            parsed[key] = value
+        }
+        kv.allKeys().filter(::isJournalKey).forEach { key ->
+            if (key !in parsed) kv.remove(key)
+        }
+        parsed.forEach { (key, value) -> kv.put(key, value) }
+        return true
+    }
+
+    companion object {
+        const val BACKUP_HEADER = "ATTENDANCE_JOURNAL_BACKUP_V1"
     }
 }

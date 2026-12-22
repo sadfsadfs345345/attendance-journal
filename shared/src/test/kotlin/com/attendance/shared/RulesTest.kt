@@ -247,6 +247,38 @@ fun main() {
     ok("вкладка «Состав» доступна куратору", tabsFor(Role.CURATOR).contains(AppTab.MANAGEMENT))
     ok("вкладка «Состав» недоступна учителю", !tabsFor(Role.TEACHER).contains(AppTab.MANAGEMENT))
 
+    // --- резервная копия
+    val bkv = InMemoryStore()
+    val bstore = JournalStore(bkv)
+    val bStudents = bstore.loadStudents(DemoData.GROUP_ID)
+    val bLesson = lesson.copy(id = Lesson.makeId(DemoData.GROUP_ID, "Физика", LocalDate.of(2026, 10, 1)), subject = "Физика", date = LocalDate.of(2026, 10, 1))
+    val bMarks = bStudents.mapIndexed { i, st ->
+        if (i == 0) AttendanceMarks(st.id, headman = AttendanceStatus.PRESENT, teacher = AttendanceStatus.PRESENT, curator = AttendanceStatus.PRESENT)
+        else AttendanceMarks(st.id)
+    }
+    bstore.saveMarks(bLesson, bMarks)
+    bstore.closeLesson(bLesson, bMarks, "Смирнова Елена")
+    bstore.expelStudent("s7", DemoData.GROUP_ID, keepDays = 10, today = LocalDate.of(2026, 10, 2))
+    bstore.addTeacher("Романов Илья")
+    bstore.assignTeacherToGroup(DemoData.GROUP_ID, "Романов Илья")
+    bstore.retentionDays = 21
+    bstore.approveRequest("r1", Role.CURATOR)
+    val backup = bstore.exportBackup()
+    ok("заголовок резервной копии", backup.startsWith(JournalStore.BACKUP_HEADER + "\n"))
+    val restoredKv = InMemoryStore()
+    val restoredStore = JournalStore(restoredKv)
+    ok("импорт резервной копии", restoredStore.importBackup(backup))
+    eq("архив восстановлен", restoredStore.loadArchive().size, 1)
+    ok("закрытие занятия восстановлено", restoredStore.isLessonClosed(bLesson.id))
+    eq("отметки восстановлены", restoredStore.loadMarks(bLesson, restoredStore.loadStudents(DemoData.GROUP_ID))[0].curator, AttendanceStatus.PRESENT)
+    ok("отчисленный восстановлен", restoredStore.loadExpelled().any { it.studentId == "s7" })
+    ok("преподаватель восстановлен", restoredStore.loadTeachers().contains("Романов Илья"))
+    ok("состав группы восстановлен", restoredStore.loadGroupTeachers(DemoData.GROUP_ID).contains("Романов Илья"))
+    eq("срок хранения восстановлен", restoredStore.retentionDays, 21)
+    eq("заявка восстановлена", restoredStore.loadRequests().first { it.id == "r1" }.status, RequestStatus.APPROVED)
+    ok("битый файл отклонён", !restoredStore.importBackup("не резервная копия"))
+    eq("битый импорт не тронул архив", restoredStore.loadArchive().size, 1)
+
     println()
     println("Итого: $passed прошло, $failed упало")
     if (failed > 0) exitProcess(1)

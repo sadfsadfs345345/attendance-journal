@@ -1,6 +1,8 @@
 package com.attendance.app.ui
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +27,32 @@ fun AndroidSettingsScreen(journal: JournalStore) {
     var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
     var retentionDays by remember { mutableStateOf(journal.retentionDays.toString()) }
     var saved         by remember { mutableStateOf(false) }
+    var backupMsg     by remember { mutableStateOf<String?>(null) }
+
+    val createBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(journal.exportBackup().toByteArray(Charsets.UTF_8))
+                }
+                backupMsg = "✓ Резервная копия сохранена"
+            }.onFailure { backupMsg = "Ошибка: ${it.message}" }
+        }
+    }
+    val openBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val text = ctx.contentResolver.openInputStream(uri)
+                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                backupMsg = if (journal.importBackup(text)) "✓ Резервная копия импортирована"
+                else "Ошибка: файл не является резервной копией"
+            }.onFailure { backupMsg = "Ошибка: ${it.message}" }
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -77,6 +105,23 @@ fun AndroidSettingsScreen(journal: JournalStore) {
         }
 
         Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = { createBackup.launch("attendance-journal-backup.txt") },
+                modifier = Modifier.weight(1f),
+            ) { Text("Экспорт копии") }
+            OutlinedButton(
+                onClick = { openBackup.launch("text/plain") },
+                modifier = Modifier.weight(1f),
+            ) { Text("Импорт копии") }
+        }
+        backupMsg?.let {
+            Text(
+                it, fontSize = 12.sp,
+                color = if (it.startsWith("✓")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            )
+        }
+
         Button(
             onClick = {
                 prefs.edit()
