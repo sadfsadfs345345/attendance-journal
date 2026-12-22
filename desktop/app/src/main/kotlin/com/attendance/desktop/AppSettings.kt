@@ -23,10 +23,6 @@ object AppSettings {
         get() = prefs.get("server_url", "https://your-backend.example.com/api/v1/")
         set(v) { prefs.put("server_url", v) }
 
-    var retentionDays: String
-        get() = prefs.get("retention_days", "30")
-        set(v) { prefs.put("retention_days", v) }
-
     var darkTheme: Boolean
         get() = prefs.getBoolean("dark_theme", false)
         set(v) { prefs.putBoolean("dark_theme", v) }

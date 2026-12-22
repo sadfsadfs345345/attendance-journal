@@ -27,6 +27,7 @@ fun App() {
     var darkTheme   by remember { mutableStateOf(AppSettings.darkTheme) }
     var archiveVersion by remember { mutableStateOf(0) }
     val archive = remember(archiveVersion) { AppSettings.journal.loadArchive() }
+    LaunchedEffect(Unit) { AppSettings.journal.cleanupExpired() }
 
     val lightColors = lightColorScheme(
         primary            = Color(0xFF3F51B5),   // Indigo

@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun SettingsTab(onThemeChange: (Boolean) -> Unit = {}) {
     var serverUrl     by remember { mutableStateOf(AppSettings.serverUrl) }
-    var retentionDays by remember { mutableStateOf(AppSettings.retentionDays) }
+    var retentionDays by remember { mutableStateOf(AppSettings.journal.retentionDays.toString()) }
     var darkTheme     by remember { mutableStateOf(AppSettings.darkTheme) }
     var notifications by remember { mutableStateOf(AppSettings.notifications) }
     var saved         by remember { mutableStateOf(false) }
@@ -68,7 +68,7 @@ fun SettingsTab(onThemeChange: (Boolean) -> Unit = {}) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = {
                 AppSettings.serverUrl     = serverUrl
-                AppSettings.retentionDays = retentionDays
+                AppSettings.journal.retentionDays = retentionDays.toIntOrNull()?.coerceAtLeast(1) ?: 30
                 AppSettings.darkTheme     = darkTheme
                 AppSettings.notifications  = notifications
                 onThemeChange(darkTheme)

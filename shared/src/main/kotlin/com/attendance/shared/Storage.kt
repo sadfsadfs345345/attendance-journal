@@ -30,6 +30,7 @@ fun tabsFor(role: Role): List<AppTab> = when (role) {
 object DemoData {
     const val GROUP_ID = "ИС-21"
     const val DEFAULT_SUBJECT = "Математика"
+    const val DEFAULT_RETENTION_DAYS = 30
 
     val SUBJECTS: List<String> = listOf(
         "Математика", "Физика", "Информатика", "История", "Химия", "Программирование", "БЖ",
@@ -294,5 +295,73 @@ class JournalStore(private val kv: KeyValueStore) {
         val updated = request.copy(status = RequestStatus.REJECTED)
         saveRequests(requests.map { if (it.id == requestId) updated else it })
         return updated
+    }
+
+    // -------------------------------------------------- отчисление / хранение
+
+    /** Сколько дней хранить данные отчисленных. Общая настройка обеих платформ. */
+    var retentionDays: Int
+        get() = kv.get("retention_days")?.toIntOrNull()?.coerceAtLeast(1)
+            ?: DemoData.DEFAULT_RETENTION_DAYS
+        set(value) { kv.put("retention_days", value.coerceAtLeast(1).toString()) }
+
+    private fun encodeExpelled(e: ExpelledStudent): String = listOf(
+        e.studentId, e.fullName, e.groupId, e.expelledOn.toString(), e.keepUntil.toString(),
+    ).joinToString("\u001F")
+
+    private fun decodeExpelled(line: String): ExpelledStudent? {
+        val p = line.split("\u001F")
+        if (p.size < 5) return null
+        val expelledOn = runCatching { LocalDate.parse(p[3]) }.getOrNull() ?: return null
+        val keepUntil = runCatching { LocalDate.parse(p[4]) }.getOrNull() ?: return null
+        return ExpelledStudent(p[0], p[1], p[2], expelledOn, keepUntil)
+    }
+
+    fun loadExpelled(): List<ExpelledStudent> =
+        kv.get("expelled")?.lineSequence()?.mapNotNull(::decodeExpelled)?.toList() ?: emptyList()
+
+    fun saveExpelled(list: List<ExpelledStudent>) {
+        kv.put("expelled", list.joinToString("\n", transform = ::encodeExpelled))
+    }
+
+    /** Отчислить студента: убрать из активного списка и запомнить срок хранения. */
+    fun expelStudent(
+        studentId: String,
+        groupId: String = DemoData.GROUP_ID,
+        keepDays: Int = retentionDays,
+        today: LocalDate = LocalDate.now(),
+    ): ExpelledStudent? {
+        val students = loadStudents(groupId)
+        val target = students.firstOrNull { it.id == studentId } ?: return null
+        val expelled = ExpelledStudent(
+            studentId = target.id,
+            fullName = target.fullName,
+            groupId = groupId,
+            expelledOn = today,
+            keepUntil = today.plusDays(keepDays.toLong().coerceAtLeast(1)),
+        )
+        saveStudents(groupId, students.filterNot { it.id == studentId })
+        saveExpelled(loadExpelled().filterNot { it.studentId == studentId } + expelled)
+        return expelled
+    }
+
+    /** Восстановить студента из отчисленных обратно в группу. */
+    fun restoreStudent(studentId: String): Boolean {
+        val expelled = loadExpelled()
+        val target = expelled.firstOrNull { it.studentId == studentId } ?: return false
+        saveExpelled(expelled.filterNot { it.studentId == studentId })
+        val students = loadStudents(target.groupId)
+        if (students.none { it.id == target.studentId }) {
+            saveStudents(target.groupId, students + Student(target.studentId, target.fullName, target.groupId))
+        }
+        return true
+    }
+
+    /** Удалить записи отчисленных, срок хранения которых истёк. Возвращает число удалённых. */
+    fun cleanupExpired(today: LocalDate = LocalDate.now()): Int {
+        val expelled = loadExpelled()
+        val kept = expelled.filter { !it.keepUntil.isBefore(today) }
+        if (kept.size != expelled.size) saveExpelled(kept)
+        return expelled.size - kept.size
     }
 }

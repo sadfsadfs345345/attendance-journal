@@ -5,7 +5,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
-import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,15 +14,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.attendance.shared.DemoData
+import com.attendance.shared.ExpelledStudent
 import com.attendance.shared.Student
 
 @Composable
 fun StudentsTab() {
     val store = AppSettings.journal
     var students by remember { mutableStateOf(store.loadStudents(DemoData.GROUP_ID)) }
+    var expelled by remember { mutableStateOf(store.loadExpelled()) }
     var newName by remember { mutableStateOf("") }
     var expelTarget by remember { mutableStateOf<Student?>(null) }
-    var saved by remember { mutableStateOf(false) }
+    var restoreTarget by remember { mutableStateOf<ExpelledStudent?>(null) }
+
+    fun refresh() {
+        students = store.loadStudents(DemoData.GROUP_ID)
+        expelled = store.loadExpelled()
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -32,7 +38,10 @@ fun StudentsTab() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Список студентов", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text("${students.size} чел.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Активных: ${students.size} · отчисленных: ${expelled.size}",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -44,9 +53,9 @@ fun StudentsTab() {
             Button(onClick = {
                 if (newName.isNotBlank()) {
                     val next = (students.maxOfOrNull { it.id.removePrefix("s").toIntOrNull() ?: 0 } ?: 0) + 1
-                    students = students + Student("s$next", newName.trim(), DemoData.GROUP_ID)
+                    store.saveStudents(DemoData.GROUP_ID, students + Student("s$next", newName.trim(), DemoData.GROUP_ID))
                     newName = ""
-                    saved = false
+                    refresh()
                 }
             }) {
                 Icon(Icons.Default.PersonAdd, null); Spacer(Modifier.width(6.dp)); Text("Добавить")
@@ -88,33 +97,68 @@ fun StudentsTab() {
                     }
                 }
             }
+            if (expelled.isNotEmpty()) {
+                item {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Отчисленные", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
+                items(expelled.size) { i ->
+                    val ex = expelled[i]
+                    Card(Modifier.fillMaxWidth(), elevation = CardDefaults.cardElevation(0.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(ex.fullName, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "${ex.groupId} · отчислен ${ex.expelledOn} · хранить до ${ex.keepUntil}",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = { restoreTarget = ex }) { Text("Восстановить") }
+                        }
+                    }
+                }
+            }
         }
 
-        HorizontalDivider(); Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = {
-                store.saveStudents(DemoData.GROUP_ID, students)
-                saved = true
-            }) {
-                Icon(Icons.Default.Save, null); Spacer(Modifier.width(6.dp)); Text("Сохранить список")
-            }
-            if (saved) AssistChip(onClick = {}, label = { Text("✓ Список сохранён") })
-        }
+        HorizontalDivider(); Spacer(Modifier.height(8.dp))
+        Text(
+            "Данные отчисленных хранятся ${store.retentionDays} дн. — срок меняется в Настройках.",
+            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 
     expelTarget?.let { student ->
         AlertDialog(
             onDismissRequest = { expelTarget = null },
             title = { Text("Отчислить студента?") },
-            text = { Text("«${student.fullName}» будет удалён из списка. Не забудьте сохранить список.") },
+            text = { Text("«${student.fullName}» будет переведён в отчисленные на ${store.retentionDays} дн.") },
             confirmButton = {
                 TextButton(onClick = {
-                    students = students.filterNot { it.id == student.id }
+                    store.expelStudent(student.id, DemoData.GROUP_ID, store.retentionDays)
                     expelTarget = null
-                    saved = false
+                    refresh()
                 }) { Text("Отчислить", color = Color(0xFFD32F2F)) }
             },
             dismissButton = { TextButton(onClick = { expelTarget = null }) { Text("Отмена") } },
+        )
+    }
+    restoreTarget?.let { ex ->
+        AlertDialog(
+            onDismissRequest = { restoreTarget = null },
+            title = { Text("Восстановить студента?") },
+            text = { Text("«${ex.fullName}» вернётся в группу ${ex.groupId}.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.restoreStudent(ex.studentId)
+                    restoreTarget = null
+                    refresh()
+                }) { Text("Восстановить") }
+            },
+            dismissButton = { TextButton(onClick = { restoreTarget = null }) { Text("Отмена") } },
         )
     }
 }

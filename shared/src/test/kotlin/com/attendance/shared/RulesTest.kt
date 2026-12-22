@@ -208,6 +208,29 @@ fun main() {
     ok("директор отклонил заявку учителя", rejectedTeacher?.status == RequestStatus.REJECTED)
     ok("заявки переживают перезапуск", JournalStore(rkv).loadRequests().first { it.id == "r1" }.status == RequestStatus.APPROVED)
 
+    // --- отчисление, восстановление, автоочистка
+    val ekv = InMemoryStore()
+    val estore = JournalStore(ekv)
+    eq("срок хранения по умолчанию", estore.retentionDays, 30)
+    estore.retentionDays = 14
+    eq("срок хранения сохраняется", JournalStore(ekv).retentionDays, 14)
+    val day = LocalDate.of(2026, 12, 22)
+    val expelled1 = estore.expelStudent("s1", DemoData.GROUP_ID, keepDays = 30, today = day)
+    ok("студент отчислен", expelled1 != null)
+    eq("дата окончания хранения", expelled1?.keepUntil, LocalDate.of(2027, 1, 21))
+    eq("активных студентов стало 7", estore.loadStudents(DemoData.GROUP_ID).size, 7)
+    eq("отчисленных 1", estore.loadExpelled().size, 1)
+    ok("отчисленный переживает перезапуск", JournalStore(ekv).loadExpelled().size == 1)
+    ok("восстановление возвращает студента", estore.restoreStudent("s1"))
+    eq("активных снова 8", estore.loadStudents(DemoData.GROUP_ID).size, 8)
+    eq("отчисленных снова 0", estore.loadExpelled().size, 0)
+    ok("восстановить несуществующего нельзя", !estore.restoreStudent("nope"))
+
+    estore.expelStudent("s2", DemoData.GROUP_ID, keepDays = 5, today = day)
+    eq("просроченная запись удаляется", estore.cleanupExpired(today = day.plusDays(6)), 1)
+    eq("после очистки отчисленных нет", estore.loadExpelled().size, 0)
+    ok("активный студент s2 не вернулся автоматически", estore.loadStudents(DemoData.GROUP_ID).none { it.id == "s2" })
+
     println()
     println("Итого: $passed прошло, $failed упало")
     if (failed > 0) exitProcess(1)

@@ -25,6 +25,7 @@ import com.attendance.shared.AttendanceRules
 import com.attendance.shared.AttendanceStatus
 import com.attendance.shared.ArchivedLesson
 import com.attendance.shared.DemoData
+import com.attendance.shared.ExpelledStudent
 import com.attendance.shared.JournalStore
 import com.attendance.shared.Lesson
 import com.attendance.shared.RequestStatus
@@ -49,6 +50,7 @@ fun AttendanceScreen(role: Role, userName: String, store: NativeAttendanceStore,
     var notice by remember { mutableStateOf<String?>(null) }
     var archiveVersion by remember { mutableStateOf(0) }
     val archive = remember(archiveVersion) { journal.loadArchive() }
+    LaunchedEffect(Unit) { journal.cleanupExpired() }
 
     Scaffold(topBar = {
         TopAppBar(
@@ -86,7 +88,7 @@ fun AttendanceScreen(role: Role, userName: String, store: NativeAttendanceStore,
                 AppTab.STUDENTS -> StudentsView(journal)
                 AppTab.ARCHIVE -> ArchiveView(archive)
                 AppTab.REQUESTS -> RequestsView(role, journal) { notice = it }
-                AppTab.SETTINGS -> AndroidSettingsScreen()
+                AppTab.SETTINGS -> AndroidSettingsScreen(journal)
                 null -> {}
             }
         }
@@ -436,14 +438,23 @@ private fun StatCard(label: String, value: Int, color: Color, modifier: Modifier
 @Composable
 private fun StudentsView(journal: JournalStore) {
     var students by remember { mutableStateOf(journal.loadStudents(DemoData.GROUP_ID)) }
+    var expelled by remember { mutableStateOf(journal.loadExpelled()) }
     var newName by remember { mutableStateOf("") }
-    var saved by remember { mutableStateOf(false) }
-    var deleteTarget by remember { mutableStateOf<Student?>(null) }
+    var expelTarget by remember { mutableStateOf<Student?>(null) }
+    var restoreTarget by remember { mutableStateOf<ExpelledStudent?>(null) }
+
+    fun refresh() {
+        students = journal.loadStudents(DemoData.GROUP_ID)
+        expelled = journal.loadExpelled()
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Список студентов", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("${students.size} чел.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Активных: ${students.size} · отчисленных: ${expelled.size}",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -454,9 +465,12 @@ private fun StudentsView(journal: JournalStore) {
             Button(onClick = {
                 if (newName.isNotBlank()) {
                     val next = (students.maxOfOrNull { it.id.removePrefix("s").toIntOrNull() ?: 0 } ?: 0) + 1
-                    students = students + Student("s$next", newName.trim(), DemoData.GROUP_ID)
+                    journal.saveStudents(
+                        DemoData.GROUP_ID,
+                        students + Student("s$next", newName.trim(), DemoData.GROUP_ID),
+                    )
                     newName = ""
-                    saved = false
+                    refresh()
                 }
             }) { Text("Добавить") }
         }
@@ -472,35 +486,70 @@ private fun StudentsView(journal: JournalStore) {
                         if (student.isHeadman) {
                             AssistChip(onClick = {}, label = { Text("Староста", fontSize = 11.sp) })
                         }
-                        TextButton(onClick = { deleteTarget = student }) { Text("Удалить") }
+                        TextButton(onClick = { expelTarget = student }) { Text("Отчислить") }
+                    }
+                }
+            }
+            if (expelled.isNotEmpty()) {
+                item {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Отчисленные", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
+                items(expelled, key = { it.studentId }) { ex ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(ex.fullName, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "${ex.groupId} · отчислен ${ex.expelledOn} · хранить до ${ex.keepUntil}",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = { restoreTarget = ex }) { Text("Восстановить") }
+                        }
                     }
                 }
             }
         }
         Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = { journal.saveStudents(DemoData.GROUP_ID, students); saved = true },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Сохранить список") }
-        if (saved) {
-            Text("✓ Список сохранён", Modifier.padding(top = 8.dp),
-                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-        }
+        Text(
+            "Данные отчисленных хранятся ${journal.retentionDays} дн. — срок меняется в Настройках.",
+            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 
-    deleteTarget?.let { student ->
+    expelTarget?.let { student ->
         AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("Удалить студента?") },
-            text = { Text("«${student.fullName}» будет удалён из списка. Не забудьте сохранить список.") },
+            onDismissRequest = { expelTarget = null },
+            title = { Text("Отчислить студента?") },
+            text = { Text("«${student.fullName}» будет переведён в отчисленные на ${journal.retentionDays} дн.") },
             confirmButton = {
                 TextButton(onClick = {
-                    students = students.filterNot { it.id == student.id }
-                    deleteTarget = null
-                    saved = false
-                }) { Text("Удалить", color = Color(0xFFD32F2F)) }
+                    journal.expelStudent(student.id, DemoData.GROUP_ID, journal.retentionDays)
+                    expelTarget = null
+                    refresh()
+                }) { Text("Отчислить", color = Color(0xFFD32F2F)) }
             },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } },
+            dismissButton = { TextButton(onClick = { expelTarget = null }) { Text("Отмена") } },
+        )
+    }
+    restoreTarget?.let { ex ->
+        AlertDialog(
+            onDismissRequest = { restoreTarget = null },
+            title = { Text("Восстановить студента?") },
+            text = { Text("«${ex.fullName}» вернётся в группу ${ex.groupId}.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    journal.restoreStudent(ex.studentId)
+                    restoreTarget = null
+                    refresh()
+                }) { Text("Восстановить") }
+            },
+            dismissButton = { TextButton(onClick = { restoreTarget = null }) { Text("Отмена") } },
         )
     }
 }

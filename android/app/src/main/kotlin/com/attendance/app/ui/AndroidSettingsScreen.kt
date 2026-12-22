@@ -13,15 +13,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.attendance.shared.JournalStore
 
 @Composable
-fun AndroidSettingsScreen() {
+fun AndroidSettingsScreen(journal: JournalStore) {
     val ctx   = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
 
     var serverUrl     by remember { mutableStateOf(prefs.getString("server_url", "https://your-backend.example.com/api/v1/") ?: "") }
     var groupName     by remember { mutableStateOf(prefs.getString("group_name", "ИС-21") ?: "") }
     var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
+    var retentionDays by remember { mutableStateOf(journal.retentionDays.toString()) }
     var saved         by remember { mutableStateOf(false) }
 
     Column(
@@ -51,6 +53,16 @@ fun AndroidSettingsScreen() {
         }
 
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Хранение данных", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary)
+                OutlinedTextField(value = retentionDays, onValueChange = { retentionDays = it; saved = false },
+                    label = { Text("Дней хранить отчисленных") },
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), singleLine = true)
+            }
+        }
+
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
             Row(Modifier.padding(16.dp).fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
@@ -72,6 +84,7 @@ fun AndroidSettingsScreen() {
                     .putString("group_name", groupName)
                     .putBoolean("notifications", notifications)
                     .apply()
+                journal.retentionDays = retentionDays.toIntOrNull()?.coerceAtLeast(1) ?: 30
                 saved = true
             },
             modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(12.dp)
