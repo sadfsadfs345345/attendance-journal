@@ -23,7 +23,11 @@ import java.io.File
 import java.time.LocalDate
 
 @Composable
-fun AttendanceTab(role: Role, onLessonClosed: (ArchivedLesson) -> Unit = {}) {
+fun AttendanceTab(
+    role: Role,
+    curatorName: String = DemoData.defaultUserName(Role.CURATOR),
+    onLessonClosed: (ArchivedLesson) -> Unit = {},
+) {
     val store = AppSettings.journal
     val students = remember { store.loadStudents(DemoData.GROUP_ID) }
     var subject by remember { mutableStateOf(DemoData.DEFAULT_SUBJECT) }
@@ -73,7 +77,7 @@ fun AttendanceTab(role: Role, onLessonClosed: (ArchivedLesson) -> Unit = {}) {
 
     fun performClose() {
         val l = lesson ?: return
-        val archived = store.closeLesson(l, marks, DemoData.defaultUserName(Role.CURATOR))
+        val archived = store.closeLesson(l, marks, curatorName.ifBlank { DemoData.defaultUserName(Role.CURATOR) })
         if (archived != null) {
             closed = true
             onLessonClosed(archived)

@@ -427,6 +427,13 @@ class JournalStore(private val kv: KeyValueStore) {
         get() = kv.get("sync_version")?.toLongOrNull() ?: 0L
         set(value) { kv.put("sync_version", value.toString()) }
 
+    /** Токен сессии сервера (только локально, в резервную копию не входит). */
+    var authToken: String
+        get() = kv.get("auth_token") ?: ""
+        set(value) {
+            if (value.isBlank()) kv.remove("auth_token") else kv.put("auth_token", value)
+        }
+
     // ------------------------------------------------- резервная копия
 
     private fun isJournalKey(key: String): Boolean =

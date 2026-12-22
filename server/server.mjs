@@ -11,15 +11,24 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createAuth } from './auth.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DATA_FILE = path.join(__dirname, 'data', 'snapshots.json');
+const DEFAULT_AUTH_DB_FILE = path.join(__dirname, 'data', 'auth.sqlite');
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
 export function createSyncServer({
   dataFile = process.env.DATA_FILE || DEFAULT_DATA_FILE,
   token = process.env.SYNC_TOKEN || '',
+  authDbFile = process.env.AUTH_DB_FILE || DEFAULT_AUTH_DB_FILE,
+  requireAuth = process.env.REQUIRE_AUTH === '1',
+  devOtp = process.env.DEV_OTP !== '0',
+  bootstrapEmail = process.env.ADMIN_EMAIL || '',
+  bootstrapPassword = process.env.ADMIN_PASSWORD || '',
 } = {}) {
+  const auth = createAuth({ dbFile: authDbFile, devOtp });
+  auth.ensureBootstrap(bootstrapEmail, bootstrapPassword);
   let db = { groups: {} };
   if (fs.existsSync(dataFile)) {
     try {
@@ -62,8 +71,20 @@ export function createSyncServer({
       return;
     }
 
+    if (url.pathname.startsWith('/api/auth/')) {
+      auth.handle(req, res, url).catch(() => {
+        if (!res.writableEnded) sendText(res, 500, 'auth error');
+      });
+      return;
+    }
+
     if (token && req.headers['x-sync-token'] !== token) {
       sendText(res, 401, 'invalid sync token');
+      return;
+    }
+
+    if (requireAuth && !auth.authenticate(req)) {
+      sendText(res, 401, 'unauthorized');
       return;
     }
 
@@ -124,13 +145,15 @@ export function createSyncServer({
     sendText(res, 405, 'method not allowed');
   });
 
-  return { server, dataFile };
+  server.on('close', () => auth.close());
+  return { server, dataFile, auth };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 8787);
-  const { server, dataFile } = createSyncServer();
+  const { server, dataFile, auth } = createSyncServer();
   server.listen(port, '0.0.0.0', () => {
-    console.log(`Attendance sync server: http://0.0.0.0:${port} (data: ${dataFile})`);
+    console.log(`Attendance sync server: http://0.0.0.0:${port} (data: ${dataFile}, auth db: ${auth.file})`);
+    if (process.env.REQUIRE_AUTH === '1') console.log('Auth required for sync (REQUIRE_AUTH=1)');
   });
 }

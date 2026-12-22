@@ -37,5 +37,5 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Run sync server tests
-        run: node --test server/sync.test.mjs
+      - name: Run server tests
+        run: node --test server/sync.test.mjs server/auth.test.mjs

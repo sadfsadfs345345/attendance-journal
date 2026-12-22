@@ -17,11 +17,16 @@ import com.attendance.shared.tabsFor
 @Composable
 fun App() {
     var activeRole by remember { mutableStateOf<Role?>(null) }
+    var activeUserName by remember { mutableStateOf("") }
     if (activeRole == null) {
-        DesktopLoginScreen(onLogin = { activeRole = it })
+        DesktopLoginScreen(onLogin = { role, name ->
+            activeRole = role
+            activeUserName = name
+        })
         return
     }
     val role = activeRole!!
+    val userName = activeUserName.ifBlank { DemoData.defaultUserName(role) }
     val tabs = remember(role) { tabsFor(role) }
     var selectedTab by remember(role) { mutableStateOf(0) }
     var darkTheme   by remember { mutableStateOf(AppSettings.darkTheme) }
@@ -95,15 +100,23 @@ fun App() {
                 Column(Modifier.fillMaxSize().padding(28.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
-                            "Демо-вход · ${role.displayName} · ${DemoData.defaultUserName(role)}",
+                            "${role.displayName} · $userName",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        TextButton(onClick = { activeRole = null }) { Text("Сменить роль") }
+                        TextButton(onClick = {
+                            AppSettings.journal.authToken = ""
+                            activeRole = null
+                            activeUserName = ""
+                        }) { Text("Сменить пользователя") }
                     }
                     Box(Modifier.fillMaxSize().padding(top = 12.dp)) {
                         when (tabs.getOrNull(selectedTab)) {
-                            AppTab.JOURNAL -> AttendanceTab(role, onLessonClosed = { archiveVersion++ })
-                            AppTab.STATISTICS -> StatisticsTab(role, DemoData.defaultUserName(role))
+                            AppTab.JOURNAL -> AttendanceTab(
+                                role,
+                                curatorName = userName,
+                                onLessonClosed = { archiveVersion++ },
+                            )
+                            AppTab.STATISTICS -> StatisticsTab(role, userName)
                             AppTab.STUDENTS -> StudentsTab()
                             AppTab.MANAGEMENT -> ManagementTab()
                             AppTab.ARCHIVE -> ArchiveTab(archive)

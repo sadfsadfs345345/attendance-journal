@@ -1,45 +1,311 @@
 package com.attendance.desktop
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.attendance.shared.AuthClient
+import com.attendance.shared.DemoData
 import com.attendance.shared.Role
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
-fun DesktopLoginScreen(onLogin: (Role) -> Unit) {
-    var role by remember { mutableStateOf(Role.HEADMAN) }
-    var expanded by remember { mutableStateOf(false) }
+fun DesktopLoginScreen(onLogin: (Role, String) -> Unit) {
+    var step by remember { mutableStateOf("login") }
+    var serverUrl by remember { mutableStateOf(AppSettings.serverUrl) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var demoRole by remember { mutableStateOf(Role.HEADMAN) }
+    var regRole by remember { mutableStateOf(Role.STUDENT) }
+    var devCode by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var resetRequested by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun rememberServer() {
+        AppSettings.serverUrl = serverUrl.trim()
+    }
+
+    fun show(msg: String?, error: Boolean) {
+        message = msg
+        isError = error
+    }
+
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
-            Modifier.fillMaxSize().padding(32.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
         ) {
             Text("Журнал посещаемости", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(8.dp))
-            Text("Выберите роль для входа в демо", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(24.dp))
-            Box {
-                OutlinedButton(onClick = { expanded = true }, modifier = Modifier.width(280.dp)) {
-                    Text(role.displayName, modifier = Modifier.weight(1f))
-                    Text("⌄", fontSize = 18.sp)
-                }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    Role.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.displayName) },
-                            onClick = { role = option; expanded = false }
+            Text(
+                when (step) {
+                    "otp" -> "Подтверждение входа"
+                    "register" -> "Регистрация — заявка на одобрение"
+                    "reset" -> "Восстановление пароля"
+                    else -> "Вход через сервер или демо-режим"
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(20.dp))
+
+            Card(Modifier.width(460.dp)) {
+                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = serverUrl, onValueChange = { serverUrl = it },
+                        label = { Text("Сервер (URL)") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    )
+
+                    when (step) {
+                        "login" -> {
+                            OutlinedTextField(
+                                value = email, onValueChange = { email = it; show(null, true) },
+                                label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            )
+                            OutlinedTextField(
+                                value = password, onValueChange = { password = it; show(null, true) },
+                                label = { Text("Пароль") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            )
+                            Button(
+                                onClick = {
+                                    rememberServer()
+                                    busy = true
+                                    show(null, true)
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            AuthClient.loginStart(serverUrl, email, password)
+                                        }
+                                        busy = false
+                                        if (!result.ok) {
+                                            show(result.message.ifBlank { "Ошибка входа" }, true)
+                                        } else if (result.twoFactorRequired) {
+                                            devCode = result.devCode
+                                            code = ""
+                                            step = "otp"
+                                            show(
+                                                if (result.devCode != null)
+                                                    "Код подтверждения (демо): ${result.devCode}"
+                                                else "Код подтверждения отправлен на почту",
+                                                false,
+                                            )
+                                        } else {
+                                            show("Требуется вход с подтверждением", true)
+                                        }
+                                    }
+                                },
+                                enabled = !busy && email.isNotBlank() && password.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                            ) { Text("Войти") }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { step = "register"; show(null, true); devCode = null }) {
+                                    Text("Регистрация")
+                                }
+                                TextButton(onClick = { step = "reset"; show(null, true); devCode = null }) {
+                                    Text("Забыли пароль?")
+                                }
+                            }
+
+                            HorizontalDivider()
+                            Text("Демо-режим (без сервера)", fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Role.entries.forEach { role ->
+                                    FilterChip(
+                                        selected = demoRole == role,
+                                        onClick = { demoRole = role },
+                                        label = { Text(role.displayName, fontSize = 12.sp) },
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    AppSettings.journal.authToken = ""
+                                    onLogin(demoRole, DemoData.defaultUserName(demoRole))
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Войти в демо") }
+                        }
+
+                        "otp" -> {
+                            Text("Код отправлен для $email", fontWeight = FontWeight.SemiBold)
+                            devCode?.let {
+                                Text("Демо-код (SMTP не настроен): $it", color = MaterialTheme.colorScheme.primary)
+                            }
+                            OutlinedTextField(
+                                value = code, onValueChange = { code = it.filter(Char::isDigit).take(6) },
+                                label = { Text("Код из 6 цифр") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            )
+                            Button(
+                                onClick = {
+                                    busy = true
+                                    show(null, true)
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            AuthClient.loginVerify(serverUrl, email, code)
+                                        }
+                                        busy = false
+                                        val user = result.user
+                                        if (result.ok && user != null) {
+                                            AppSettings.journal.authToken = result.token
+                                            AppSettings.serverUrl = serverUrl.trim()
+                                            onLogin(user.role, user.name.ifBlank { DemoData.defaultUserName(user.role) })
+                                        } else {
+                                            show(result.message.ifBlank { "Неверный код" }, true)
+                                        }
+                                    }
+                                },
+                                enabled = !busy && code.length == 6,
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                            ) { Text("Подтвердить") }
+                            OutlinedButton(
+                                onClick = { step = "login"; show(null, true); devCode = null; code = "" },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Назад") }
+                        }
+
+                        "register" -> {
+                            OutlinedTextField(
+                                value = name, onValueChange = { name = it; show(null, true) },
+                                label = { Text("ФИО") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            )
+                            OutlinedTextField(
+                                value = email, onValueChange = { email = it; show(null, true) },
+                                label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            )
+                            OutlinedTextField(
+                                value = password, onValueChange = { password = it; show(null, true) },
+                                label = { Text("Пароль (от 6 символов)") },
+                                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            )
+                            Text("Роль", fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(Role.STUDENT, Role.TEACHER, Role.CURATOR).forEach { role ->
+                                    FilterChip(
+                                        selected = regRole == role,
+                                        onClick = { regRole = role },
+                                        label = { Text(role.displayName, fontSize = 12.sp) },
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    rememberServer()
+                                    busy = true
+                                    show(null, true)
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            AuthClient.register(serverUrl, name, email, password, regRole)
+                                        }
+                                        busy = false
+                                        show(result.message.ifBlank { if (result.ok) "Заявка отправлена" else "Ошибка регистрации" }, !result.ok)
+                                    }
+                                },
+                                enabled = !busy && name.isNotBlank() && email.isNotBlank() && password.length >= 6,
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                            ) { Text("Отправить заявку") }
+                            OutlinedButton(
+                                onClick = { step = "login"; show(null, true) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Назад ко входу") }
+                        }
+
+                        "reset" -> {
+                            OutlinedTextField(
+                                value = email, onValueChange = { email = it; show(null, true) },
+                                label = { Text("Email") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            )
+                            Button(
+                                onClick = {
+                                    rememberServer()
+                                    busy = true
+                                    show(null, true)
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            AuthClient.resetRequest(serverUrl, email)
+                                        }
+                                        busy = false
+                                        if (result.ok) {
+                                            resetRequested = true
+                                            devCode = result.devCode
+                                            show(
+                                                if (result.devCode != null)
+                                                    "Код восстановления (демо): ${result.devCode}"
+                                                else "Если аккаунт существует, код отправлен на почту",
+                                                false,
+                                            )
+                                        } else {
+                                            show(result.message.ifBlank { "Ошибка" }, true)
+                                        }
+                                    }
+                                },
+                                enabled = !busy && email.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                            ) { Text("Отправить код") }
+                            if (resetRequested) {
+                                OutlinedTextField(
+                                    value = code, onValueChange = { code = it.filter(Char::isDigit).take(6) },
+                                    label = { Text("Код из 6 цифр") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                                )
+                                OutlinedTextField(
+                                    value = newPassword, onValueChange = { newPassword = it; show(null, true) },
+                                    label = { Text("Новый пароль (от 6 символов)") },
+                                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                                )
+                                Button(
+                                    onClick = {
+                                        busy = true
+                                        show(null, true)
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                AuthClient.resetConfirm(serverUrl, email, code, newPassword)
+                                            }
+                                            busy = false
+                                            if (result.ok) {
+                                                password = ""
+                                                code = ""
+                                                newPassword = ""
+                                                resetRequested = false
+                                                step = "login"
+                                                show("Пароль изменён. Войдите заново.", false)
+                                            } else {
+                                                show(result.message.ifBlank { "Ошибка" }, true)
+                                            }
+                                        }
+                                    },
+                                    enabled = !busy && code.length == 6 && newPassword.length >= 6,
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                ) { Text("Сменить пароль") }
+                            }
+                            OutlinedButton(
+                                onClick = { step = "login"; show(null, true); resetRequested = false; code = ""; newPassword = "" },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("Назад ко входу") }
+                        }
+                    }
+
+                    message?.let {
+                        Text(
+                            it,
+                            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            fontSize = 12.sp,
                         )
                     }
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            Button(onClick = { onLogin(role) }, modifier = Modifier.width(280.dp)) {
-                Text("Войти в демо")
             }
         }
     }
