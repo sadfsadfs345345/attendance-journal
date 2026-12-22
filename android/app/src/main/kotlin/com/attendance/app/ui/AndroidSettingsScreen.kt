@@ -3,6 +3,7 @@ package com.attendance.app.ui
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,21 +16,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.attendance.shared.DemoData
 import com.attendance.shared.JournalStore
+import com.attendance.shared.Role
 import com.attendance.shared.syncWithServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun AndroidSettingsScreen(journal: JournalStore) {
+fun AndroidSettingsScreen(journal: JournalStore, role: Role, userName: String) {
     val ctx   = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
 
     val scope = rememberCoroutineScope()
     var serverUrl     by remember { mutableStateOf(prefs.getString("server_url", "http://127.0.0.1:8787") ?: "") }
-    var groupName     by remember { mutableStateOf(prefs.getString("group_name", "ИС-21") ?: "") }
+    var currentGroup  by remember { mutableStateOf(journal.currentGroup) }
+    val groups = remember(role, userName) {
+        journal.groupsForRole(role, userName).ifEmpty { listOf(journal.currentGroup) }
+    }
     var notifications by remember { mutableStateOf(prefs.getBoolean("notifications", true)) }
     var retentionDays by remember { mutableStateOf(journal.retentionDays.toString()) }
     var saved         by remember { mutableStateOf(false) }
@@ -72,9 +76,27 @@ fun AndroidSettingsScreen(journal: JournalStore) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Учебная группа", style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary)
-                OutlinedTextField(value = groupName, onValueChange = { groupName = it; saved = false },
-                    label = { Text("Номер группы (напр. ИС-21)") },
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), singleLine = true)
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    groups.forEach { group ->
+                        FilterChip(
+                            selected = currentGroup == group,
+                            onClick = {
+                                currentGroup = group
+                                journal.currentGroup = group
+                            },
+                            label = { Text(group) },
+                        )
+                    }
+                }
+                Text(
+                    if (role == Role.CURATOR) "Группы назначаются директором"
+                    else "Выберите группу, с которой работаете",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
@@ -89,7 +111,7 @@ fun AndroidSettingsScreen(journal: JournalStore) {
                     syncMsg = "Синхронизация..."
                     scope.launch {
                         val res = withContext(Dispatchers.IO) {
-                            journal.syncWithServer(serverUrl, DemoData.GROUP_ID)
+                            journal.syncWithServer(serverUrl, journal.currentGroup)
                         }
                         syncMsg = res.message
                         syncOk = res.success
@@ -150,7 +172,6 @@ fun AndroidSettingsScreen(journal: JournalStore) {
             onClick = {
                 prefs.edit()
                     .putString("server_url", serverUrl)
-                    .putString("group_name", groupName)
                     .putBoolean("notifications", notifications)
                     .apply()
                 journal.retentionDays = retentionDays.toIntOrNull()?.coerceAtLeast(1) ?: 30

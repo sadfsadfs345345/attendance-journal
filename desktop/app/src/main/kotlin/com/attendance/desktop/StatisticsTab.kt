@@ -25,10 +25,11 @@ import com.attendance.shared.Role
 
 @Composable
 fun StatisticsTab(role: Role = Role.HEADMAN, userName: String = "") {
-    val allStats = remember {
-        val store = AppSettings.journal
-        val students = store.loadStudents(DemoData.GROUP_ID)
-        store.statisticsFor(DemoData.GROUP_ID, students)
+    val store = AppSettings.journal
+    val groupId = store.currentGroup
+    val allStats = remember(groupId) {
+        val students = store.loadStudents(groupId)
+        store.statisticsFor(groupId, students)
     }
     val stats = remember(allStats, role, userName) {
         if (role == Role.STUDENT) {

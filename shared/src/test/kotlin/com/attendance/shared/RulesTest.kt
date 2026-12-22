@@ -367,6 +367,28 @@ fun main() {
     tokenStore.authToken = ""
     eq("токен очищается", tokenStore.authToken, "")
 
+    // --- группы и кураторы
+    val gkv = InMemoryStore()
+    val gstore = JournalStore(gkv)
+    eq("групп по умолчанию 3", gstore.loadGroups().size, 3)
+    eq("кураторов по умолчанию 2", gstore.loadCurators().size, 2)
+    eq("текущая группа по умолчанию", gstore.currentGroup, "ИС-21")
+    gstore.currentGroup = "ИС-22"
+    eq("текущая группа сохраняется", JournalStore(gkv).currentGroup, "ИС-22")
+    ok("создание новой группы", gstore.createGroup("ИС-24"))
+    ok("дубликат и пустое имя отклоняются", !gstore.createGroup("ИС-24") && !gstore.createGroup("  "))
+    eq("групп стало 4", gstore.loadGroups().size, 4)
+    ok("куратор назначается на группу", gstore.assignCuratorToGroup("Борисов Николай", "ИС-24"))
+    ok("повторное назначение отклонено", !gstore.assignCuratorToGroup("Борисов Николай", "ИС-24"))
+    ok("назначение на несуществующую группу отклонено", !gstore.assignCuratorToGroup("Смирнова Елена", "НЕТ"))
+    ok("куратор видит назначенную группу", gstore.groupsForRole(Role.CURATOR, "Борисов Николай").contains("ИС-24"))
+    val gRestored = JournalStore(InMemoryStore())
+    ok("бэкап групп и кураторов импортируется", gRestored.importBackup(gstore.exportBackup()))
+    ok("новая группа переживает бэкап", gRestored.loadGroups().contains("ИС-24"))
+    ok("назначение куратора переживает бэкап", gRestored.loadCuratorGroups("Борисов Николай").contains("ИС-24"))
+    ok("снятие куратора с группы", gstore.removeCuratorFromGroup("Борисов Николай", "ИС-24"))
+    ok("куратор больше не видит группу в списке", !gstore.loadCuratorGroups("Борисов Николай").contains("ИС-24"))
+
     println()
     println("Итого: $passed прошло, $failed упало")
     if (failed > 0) exitProcess(1)

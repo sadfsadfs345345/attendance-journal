@@ -97,10 +97,10 @@ fun AttendanceScreen(role: Role, userName: String, store: NativeAttendanceStore,
                 AppTab.JOURNAL -> JournalView(role, userName, journal, onLessonClosed = { archiveVersion++ })
                 AppTab.STATISTICS -> StatisticsView(role, userName, journal)
                 AppTab.STUDENTS -> StudentsView(journal)
-                AppTab.MANAGEMENT -> ManagementView(journal)
+                AppTab.MANAGEMENT -> ManagementView(role, journal)
                 AppTab.ARCHIVE -> ArchiveView(archive)
                 AppTab.REQUESTS -> RequestsView(role, journal) { notice = it }
-                AppTab.SETTINGS -> AndroidSettingsScreen(journal)
+                AppTab.SETTINGS -> AndroidSettingsScreen(journal, role, userName)
                 null -> {}
             }
         }
@@ -109,12 +109,13 @@ fun AttendanceScreen(role: Role, userName: String, store: NativeAttendanceStore,
 
 @Composable
 private fun JournalView(role: Role, userName: String, journal: JournalStore, onLessonClosed: () -> Unit) {
-    val students = remember { journal.loadStudents(DemoData.GROUP_ID) }
+    val groupId = journal.currentGroup
+    val students = remember(groupId) { journal.loadStudents(groupId) }
     var subject by remember { mutableStateOf(DemoData.DEFAULT_SUBJECT) }
     var dateText by remember { mutableStateOf(LocalDate.now().toString()) }
     val date = remember(dateText) { runCatching { LocalDate.parse(dateText.trim()) }.getOrNull() }
-    val lesson = remember(subject, date) {
-        date?.let { Lesson(Lesson.makeId(DemoData.GROUP_ID, subject, it), DemoData.GROUP_ID, subject, it) }
+    val lesson = remember(subject, date, groupId) {
+        date?.let { Lesson(Lesson.makeId(groupId, subject, it), groupId, subject, it) }
     }
     var storedMarks by remember { mutableStateOf<List<AttendanceMarks>>(emptyList()) }
     var closed by remember { mutableStateOf(false) }
@@ -242,7 +243,7 @@ private fun JournalView(role: Role, userName: String, journal: JournalStore, onL
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(DemoData.GROUP_ID, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(groupId, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text(
                 "${marks.count { it.effective == AttendanceStatus.PRESENT }} / ${students.size} присутствуют",
                 color = MaterialTheme.colorScheme.primary,
@@ -405,9 +406,10 @@ private fun StudentAttendanceRow(
 
 @Composable
 private fun StatisticsView(role: Role, userName: String, journal: JournalStore) {
-    val allStats = remember {
-        val students = journal.loadStudents(DemoData.GROUP_ID)
-        journal.statisticsFor(DemoData.GROUP_ID, students)
+    val groupId = journal.currentGroup
+    val allStats = remember(groupId) {
+        val students = journal.loadStudents(groupId)
+        journal.statisticsFor(groupId, students)
     }
     val stats = remember(allStats, role, userName) {
         if (role == Role.STUDENT) {
@@ -473,14 +475,15 @@ private fun StatCard(label: String, value: Int, color: Color, modifier: Modifier
 
 @Composable
 private fun StudentsView(journal: JournalStore) {
-    var students by remember { mutableStateOf(journal.loadStudents(DemoData.GROUP_ID)) }
+    val groupId = journal.currentGroup
+    var students by remember(groupId) { mutableStateOf(journal.loadStudents(groupId)) }
     var expelled by remember { mutableStateOf(journal.loadExpelled()) }
     var newName by remember { mutableStateOf("") }
     var expelTarget by remember { mutableStateOf<Student?>(null) }
     var restoreTarget by remember { mutableStateOf<ExpelledStudent?>(null) }
 
     fun refresh() {
-        students = journal.loadStudents(DemoData.GROUP_ID)
+        students = journal.loadStudents(groupId)
         expelled = journal.loadExpelled()
     }
 
@@ -502,8 +505,8 @@ private fun StudentsView(journal: JournalStore) {
                 if (newName.isNotBlank()) {
                     val next = (students.maxOfOrNull { it.id.removePrefix("s").toIntOrNull() ?: 0 } ?: 0) + 1
                     journal.saveStudents(
-                        DemoData.GROUP_ID,
-                        students + Student("s$next", newName.trim(), DemoData.GROUP_ID),
+                        groupId,
+                        students + Student("s$next", newName.trim(), groupId),
                     )
                     newName = ""
                     refresh()
@@ -565,7 +568,7 @@ private fun StudentsView(journal: JournalStore) {
             text = { Text("«${student.fullName}» будет переведён в отчисленные на ${journal.retentionDays} дн.") },
             confirmButton = {
                 TextButton(onClick = {
-                    journal.expelStudent(student.id, DemoData.GROUP_ID, journal.retentionDays)
+                    journal.expelStudent(student.id, groupId, journal.retentionDays)
                     expelTarget = null
                     refresh()
                 }) { Text("Отчислить", color = Color(0xFFD32F2F)) }
@@ -591,45 +594,126 @@ private fun StudentsView(journal: JournalStore) {
 }
 
 @Composable
-private fun ManagementView(journal: JournalStore) {
-    var teachers by remember { mutableStateOf(journal.loadTeachers()) }
-    var assigned by remember { mutableStateOf(journal.loadGroupTeachers(DemoData.GROUP_ID)) }
-    var newName by remember { mutableStateOf("") }
+private fun ManagementView(role: Role, journal: JournalStore) {
+    val groupId = journal.currentGroup
+    var refresh by remember { mutableStateOf(0) }
+    val teachers = remember(refresh, groupId) { journal.loadTeachers() }
+    val assigned = remember(refresh, groupId) { journal.loadGroupTeachers(groupId) }
+    val curators = remember(refresh, groupId) { journal.loadCurators() }
+    val assignedCurators = remember(refresh, groupId) {
+        curators.filter { journal.loadCuratorGroups(it).contains(groupId) }
+    }
+    val availableTeachers = teachers.filter { t -> assigned.none { it.equals(t, ignoreCase = true) } }
+    val availableCurators = curators.filter { it !in assignedCurators }
+    var newTeacher by remember { mutableStateOf("") }
+    var newGroup by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
 
-    fun refresh() {
-        teachers = journal.loadTeachers()
-        assigned = journal.loadGroupTeachers(DemoData.GROUP_ID)
-    }
-
-    val available = teachers.filter { t -> assigned.none { it.equals(t, ignoreCase = true) } }
-
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Состав группы ${DemoData.GROUP_ID}", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Состав группы $groupId", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Группа выбирается в Настройках" +
+                if (RolePermissions.canManageGroups(role)) " · директор может создавать новые группы" else "",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+        )
         Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                newName, { newName = it; message = null },
-                label = { Text("Новый преподаватель") },
-                modifier = Modifier.weight(1f), singleLine = true,
-            )
-            Button(onClick = {
-                if (journal.addTeacher(newName)) {
-                    newName = ""
-                    refresh()
-                    message = "Преподаватель добавлен в список"
-                } else {
-                    message = "Имя пустое или уже есть в списке"
-                }
-            }) { Text("Добавить") }
+
+        if (RolePermissions.canManageGroups(role)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    newGroup, { newGroup = it; message = null },
+                    label = { Text("Новая группа (напр. ИС-24)") },
+                    modifier = Modifier.weight(1f), singleLine = true,
+                )
+                Button(onClick = {
+                    val name = newGroup.trim()
+                    if (journal.createGroup(name)) {
+                        journal.currentGroup = name
+                        newGroup = ""
+                        refresh++
+                        message = "Группа $name создана"
+                    } else {
+                        message = "Пустое имя или группа уже существует"
+                    }
+                }) { Text("Создать") }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        if (RolePermissions.canAssignTeachers(role)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    newTeacher, { newTeacher = it; message = null },
+                    label = { Text("Новый преподаватель") },
+                    modifier = Modifier.weight(1f), singleLine = true,
+                )
+                Button(onClick = {
+                    if (journal.addTeacher(newTeacher)) {
+                        newTeacher = ""
+                        refresh++
+                        message = "Преподаватель добавлен в список"
+                    } else {
+                        message = "Имя пустое или уже есть в списке"
+                    }
+                }) { Text("Добавить") }
+            }
         }
         message?.let {
             Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp,
                 modifier = Modifier.padding(top = 6.dp))
         }
         Spacer(Modifier.height(10.dp))
+
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Text("Назначены в группу", fontWeight = FontWeight.SemiBold) }
+            if (RolePermissions.canManageCurators(role)) {
+                item { Text("Кураторы группы", fontWeight = FontWeight.SemiBold) }
+                if (assignedCurators.isEmpty()) {
+                    item { Text("Кураторы не назначены", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                items(assignedCurators, key = { it }) { curator ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(curator, Modifier.weight(1f))
+                            TextButton(onClick = {
+                                journal.removeCuratorFromGroup(curator, groupId)
+                                refresh++
+                                message = "Куратор снят с группы"
+                            }) { Text("Снять") }
+                        }
+                    }
+                }
+                item {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Доступные кураторы", fontWeight = FontWeight.SemiBold)
+                }
+                if (availableCurators.isEmpty()) {
+                    item { Text("Все кураторы уже назначены", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                items(availableCurators, key = { it }) { curator ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(curator, Modifier.weight(1f))
+                            TextButton(onClick = {
+                                journal.assignCuratorToGroup(curator, groupId)
+                                refresh++
+                                message = "Куратор назначен на группу"
+                            }) { Text("Назначить") }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Spacer(Modifier.height(8.dp))
+                Text("Преподаватели группы", fontWeight = FontWeight.SemiBold)
+            }
             if (assigned.isEmpty()) {
                 item { Text("Преподаватели не назначены", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
@@ -641,8 +725,8 @@ private fun ManagementView(journal: JournalStore) {
                     ) {
                         Text(teacher, Modifier.weight(1f))
                         TextButton(onClick = {
-                            journal.removeTeacherFromGroup(DemoData.GROUP_ID, teacher)
-                            refresh()
+                            journal.removeTeacherFromGroup(groupId, teacher)
+                            refresh++
                         }) { Text("Убрать") }
                     }
                 }
@@ -651,10 +735,10 @@ private fun ManagementView(journal: JournalStore) {
                 Spacer(Modifier.height(8.dp))
                 Text("Доступные преподаватели", fontWeight = FontWeight.SemiBold)
             }
-            if (available.isEmpty()) {
+            if (availableTeachers.isEmpty()) {
                 item { Text("Все преподаватели уже назначены", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            items(available, key = { it }) { teacher ->
+            items(availableTeachers, key = { it }) { teacher ->
                 Card(Modifier.fillMaxWidth()) {
                     Row(
                         Modifier.fillMaxWidth().padding(12.dp),
@@ -662,8 +746,8 @@ private fun ManagementView(journal: JournalStore) {
                     ) {
                         Text(teacher, Modifier.weight(1f))
                         TextButton(onClick = {
-                            journal.assignTeacherToGroup(DemoData.GROUP_ID, teacher)
-                            refresh()
+                            journal.assignTeacherToGroup(groupId, teacher)
+                            refresh++
                         }) { Text("Назначить") }
                     }
                 }

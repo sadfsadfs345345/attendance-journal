@@ -162,6 +162,9 @@ fun DesktopLoginScreen(onLogin: (Role, String) -> Unit) {
                                         val user = result.user
                                         if (result.ok && user != null) {
                                             AppSettings.journal.authToken = result.token
+                                            if (!user.groupId.isNullOrBlank()) {
+                                                AppSettings.journal.currentGroup = user.groupId
+                                            }
                                             AppSettings.serverUrl = serverUrl.trim()
                                             onLogin(user.role, user.name.ifBlank { DemoData.defaultUserName(user.role) })
                                         } else {
@@ -209,7 +212,10 @@ fun DesktopLoginScreen(onLogin: (Role, String) -> Unit) {
                                     show(null, true)
                                     scope.launch {
                                         val result = withContext(Dispatchers.IO) {
-                                            AuthClient.register(serverUrl, name, email, password, regRole)
+                                            AuthClient.register(
+                                                serverUrl, name, email, password, regRole,
+                                                if (regRole == Role.STUDENT) AppSettings.journal.currentGroup else null,
+                                            )
                                         }
                                         busy = false
                                         show(result.message.ifBlank { if (result.ok) "Заявка отправлена" else "Ошибка регистрации" }, !result.ok)

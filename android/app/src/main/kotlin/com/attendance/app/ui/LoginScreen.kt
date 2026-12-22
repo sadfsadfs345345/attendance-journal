@@ -181,6 +181,9 @@ fun LoginScreen(
                                     val user = result.user
                                     if (result.ok && user != null) {
                                         store.journal.authToken = result.token
+                                        if (!user.groupId.isNullOrBlank()) {
+                                            store.journal.currentGroup = user.groupId
+                                        }
                                         rememberServer()
                                         onLogin(user.role, user.name.ifBlank { DemoData.defaultUserName(user.role) })
                                     } else {
@@ -232,7 +235,10 @@ fun LoginScreen(
                                 show(null, true)
                                 scope.launch {
                                     val result = withContext(Dispatchers.IO) {
-                                        AuthClient.register(serverUrl, name, email, password, regRole)
+                                        AuthClient.register(
+                                            serverUrl, name, email, password, regRole,
+                                            if (regRole == Role.STUDENT) store.journal.currentGroup else null,
+                                        )
                                     }
                                     busy = false
                                     show(result.message.ifBlank { if (result.ok) "Заявка отправлена" else "Ошибка регистрации" }, !result.ok)

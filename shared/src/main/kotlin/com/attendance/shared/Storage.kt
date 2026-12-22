@@ -65,6 +65,16 @@ object DemoData {
         "Петров Алексей", "Козлов Дмитрий", "Фомин Сергей", "Лебедева Ирина",
     )
 
+    fun groups(): List<String> = listOf("ИС-21", "ИС-22", "ИС-23")
+
+    fun curators(): List<String> = listOf("Смирнова Елена", "Борисов Николай")
+
+    fun curatorGroups(curator: String): List<String> = when (curator) {
+        "Смирнова Елена" -> listOf("ИС-21", "ИС-22")
+        "Борисов Николай" -> listOf("ИС-23")
+        else -> emptyList()
+    }
+
     fun groupTeachers(groupId: String): List<String> =
         if (groupId == GROUP_ID) listOf("Петров Алексей", "Козлов Дмитрий") else emptyList()
 
@@ -422,6 +432,69 @@ class JournalStore(private val kv: KeyValueStore) {
         saveGroupTeachers(groupId, loadGroupTeachers(groupId).filterNot { it.equals(teacher, ignoreCase = true) })
     }
 
+    // ------------------------------------------------- группы и кураторы
+
+    fun loadGroups(): List<String> {
+        val raw = kv.get("groups") ?: return DemoData.groups()
+        return raw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun saveGroups(list: List<String>) {
+        kv.put("groups", list.joinToString("\n"))
+    }
+
+    /** Создать новую группу. Ложь, если имя пустое или уже есть. */
+    fun createGroup(name: String): Boolean {
+        val groupName = name.trim()
+        if (groupName.isEmpty() || loadGroups().any { it.equals(groupName, ignoreCase = true) }) return false
+        saveGroups(loadGroups() + groupName)
+        saveStudents(groupName, emptyList())
+        saveGroupTeachers(groupName, emptyList())
+        return true
+    }
+
+    fun loadCurators(): List<String> {
+        val raw = kv.get("curators") ?: return DemoData.curators()
+        return raw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun saveCurators(list: List<String>) {
+        kv.put("curators", list.joinToString("\n"))
+    }
+
+    fun loadCuratorGroups(curator: String): List<String> {
+        val raw = kv.get("curator_groups|$curator") ?: return DemoData.curatorGroups(curator)
+        return raw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun saveCuratorGroups(curator: String, groups: List<String>) {
+        kv.put("curator_groups|$curator", groups.joinToString("\n"))
+    }
+
+    /** Назначить куратора на существующую группу. Ложь, если уже назначен. */
+    fun assignCuratorToGroup(curator: String, groupId: String): Boolean {
+        if (loadGroups().none { it == groupId }) return false
+        val list = loadCuratorGroups(curator)
+        if (list.any { it == groupId }) return false
+        saveCuratorGroups(curator, list + groupId)
+        return true
+    }
+
+    fun removeCuratorFromGroup(curator: String, groupId: String): Boolean {
+        val list = loadCuratorGroups(curator)
+        if (list.none { it == groupId }) return false
+        saveCuratorGroups(curator, list.filterNot { it == groupId })
+        return true
+    }
+
+    /** Группы, доступные роли с учётом назначений кураторов. */
+    fun groupsForRole(role: Role, userName: String): List<String> = when (role) {
+        Role.DIRECTOR -> loadGroups()
+        Role.CURATOR -> loadCuratorGroups(userName).filter { it in loadGroups() }.ifEmpty { listOf(currentGroup) }
+        Role.STUDENT -> listOf(currentGroup)
+        else -> loadGroups()
+    }
+
     /** Локальная версия последней синхронизации с сервером (в резервную копию не входит). */
     var syncVersion: Long
         get() = kv.get("sync_version")?.toLongOrNull() ?: 0L
@@ -434,13 +507,18 @@ class JournalStore(private val kv: KeyValueStore) {
             if (value.isBlank()) kv.remove("auth_token") else kv.put("auth_token", value)
         }
 
+    /** Текущая выбранная учебная группа (не входит в резервную копию). */
+    var currentGroup: String
+        get() = kv.get("current_group")?.takeIf { it.isNotBlank() } ?: DemoData.GROUP_ID
+        set(value) { kv.put("current_group", value.trim()) }
+
     // ------------------------------------------------- резервная копия
 
     private fun isJournalKey(key: String): Boolean =
         key.startsWith("marks|") || key.startsWith("closed|") || key.startsWith("students|") ||
-            key.startsWith("group_teachers|") ||
+            key.startsWith("group_teachers|") || key.startsWith("curator_groups|") ||
             key == "archive" || key == "requests" || key == "teachers" ||
-            key == "expelled" || key == "retention_days"
+            key == "groups" || key == "curators" || key == "expelled" || key == "retention_days"
 
     /**
      * Экспорт всего журнала в текстовый формат (одинаков на Android и Windows).
@@ -461,7 +539,7 @@ class JournalStore(private val kv: KeyValueStore) {
      * Импорт резервной копии. Сначала проверяет весь файл; при ошибке данные не меняются.
      */
     fun importBackup(data: String): Boolean {
-        val lines = data.trim().lines()
+        val lines = data.replace("\r\n", "\n").trimEnd('\n', '\r').lines()
         if (lines.firstOrNull() != BACKUP_HEADER) return false
         val decoder = Base64.getDecoder()
         val parsed = linkedMapOf<String, String>()

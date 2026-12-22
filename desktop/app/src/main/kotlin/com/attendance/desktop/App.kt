@@ -118,10 +118,10 @@ fun App() {
                             )
                             AppTab.STATISTICS -> StatisticsTab(role, userName)
                             AppTab.STUDENTS -> StudentsTab()
-                            AppTab.MANAGEMENT -> ManagementTab()
+                            AppTab.MANAGEMENT -> ManagementTab(role)
                             AppTab.ARCHIVE -> ArchiveTab(archive)
                             AppTab.REQUESTS -> RequestsTab(role)
-                            AppTab.SETTINGS -> SettingsTab(onThemeChange = { darkTheme = it })
+                            AppTab.SETTINGS -> SettingsTab(role, userName, onThemeChange = { darkTheme = it })
                             null -> {}
                         }
                     }

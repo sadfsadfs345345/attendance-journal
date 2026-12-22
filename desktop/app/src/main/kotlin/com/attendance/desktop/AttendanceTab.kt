@@ -29,13 +29,14 @@ fun AttendanceTab(
     onLessonClosed: (ArchivedLesson) -> Unit = {},
 ) {
     val store = AppSettings.journal
-    val students = remember { store.loadStudents(DemoData.GROUP_ID) }
+    val groupId = store.currentGroup
+    val students = remember(groupId) { store.loadStudents(groupId) }
     var subject by remember { mutableStateOf(DemoData.DEFAULT_SUBJECT) }
     var dateText by remember { mutableStateOf(LocalDate.now().toString()) }
     var saveMsg by remember { mutableStateOf("") }
     val date = remember(dateText) { runCatching { LocalDate.parse(dateText.trim()) }.getOrNull() }
     val lesson = remember(subject, date) {
-        date?.let { Lesson(Lesson.makeId(DemoData.GROUP_ID, subject, it), DemoData.GROUP_ID, subject, it) }
+        date?.let { Lesson(Lesson.makeId(groupId, subject, it), groupId, subject, it) }
     }
     var storedMarks by remember { mutableStateOf<List<AttendanceMarks>>(emptyList()) }
     var closed by remember { mutableStateOf(false) }
