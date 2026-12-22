@@ -45,7 +45,13 @@ android {
 
     sourceSets {
         getByName("main") {
-            java.setSrcDirs(listOf("src/main/kotlin"))
+            // Единая модель данных и правила: общий каталог для Android и Windows.
+            java.setSrcDirs(
+                listOf(
+                    "src/main/kotlin",
+                    "../../shared/src/main/kotlin",
+                )
+            )
         }
     }
 }

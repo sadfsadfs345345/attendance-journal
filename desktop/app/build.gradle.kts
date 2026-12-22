@@ -5,6 +5,10 @@ plugins {
     id("org.jetbrains.compose")
 }
 
+kotlin {
+    sourceSets["main"].kotlin.srcDir("../../shared/src/main/kotlin")
+}
+
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
