@@ -22,7 +22,7 @@ export function createSyncServer({
   dataFile = process.env.DATA_FILE || DEFAULT_DATA_FILE,
   token = process.env.SYNC_TOKEN || '',
   authDbFile = process.env.AUTH_DB_FILE || DEFAULT_AUTH_DB_FILE,
-  requireAuth = process.env.REQUIRE_AUTH === '1',
+  requireAuth = process.env.REQUIRE_AUTH !== '0',
   devOtp = process.env.DEV_OTP !== '0',
   bootstrapEmail = process.env.ADMIN_EMAIL || '',
   bootstrapPassword = process.env.ADMIN_PASSWORD || '',
@@ -83,11 +83,6 @@ export function createSyncServer({
       return;
     }
 
-    if (requireAuth && !auth.authenticate(req)) {
-      sendText(res, 401, 'unauthorized');
-      return;
-    }
-
     const match = url.pathname.match(/^\/api\/groups\/([^/]+)\/snapshot$/);
     if (!match) {
       sendText(res, 404, 'not found');
@@ -101,6 +96,18 @@ export function createSyncServer({
       sendText(res, 400, 'bad group id');
       return;
     }
+
+    const user = auth.authenticate(req);
+    if (requireAuth && !user) {
+      sendText(res, 401, 'unauthorized');
+      return;
+    }
+    // Чужие группы недоступны: не-директор видит только свою группу.
+    if (user && user.role !== 'DIRECTOR' && (!user.group_id || user.group_id !== groupId)) {
+      sendText(res, 403, 'forbidden for this group');
+      return;
+    }
+
     const group = getGroup(groupId);
 
     if (req.method === 'GET') {
@@ -154,6 +161,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const { server, dataFile, auth } = createSyncServer();
   server.listen(port, '0.0.0.0', () => {
     console.log(`Attendance sync server: http://0.0.0.0:${port} (data: ${dataFile}, auth db: ${auth.file})`);
-    if (process.env.REQUIRE_AUTH === '1') console.log('Auth required for sync (REQUIRE_AUTH=1)');
+    if (process.env.REQUIRE_AUTH !== '0') console.log('Auth required for sync (set REQUIRE_AUTH=0 to disable)');
   });
 }

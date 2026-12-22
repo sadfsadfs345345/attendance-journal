@@ -28,6 +28,7 @@ fun DesktopLoginScreen(onLogin: (Role, String) -> Unit) {
     var newPassword by remember { mutableStateOf("") }
     var demoRole by remember { mutableStateOf(Role.HEADMAN) }
     var regRole by remember { mutableStateOf(Role.STUDENT) }
+    var regGroup by remember { mutableStateOf(AppSettings.journal.currentGroup) }
     var devCode by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(true) }
@@ -205,6 +206,10 @@ fun DesktopLoginScreen(onLogin: (Role, String) -> Unit) {
                                     )
                                 }
                             }
+                            OutlinedTextField(
+                                value = regGroup, onValueChange = { regGroup = it; show(null, true) },
+                                label = { Text("Группа") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            )
                             Button(
                                 onClick = {
                                     rememberServer()
@@ -214,7 +219,7 @@ fun DesktopLoginScreen(onLogin: (Role, String) -> Unit) {
                                         val result = withContext(Dispatchers.IO) {
                                             AuthClient.register(
                                                 serverUrl, name, email, password, regRole,
-                                                if (regRole == Role.STUDENT) AppSettings.journal.currentGroup else null,
+                                                regGroup.trim().ifBlank { AppSettings.journal.currentGroup },
                                             )
                                         }
                                         busy = false
